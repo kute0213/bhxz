@@ -19,6 +19,8 @@
 
 ### 修复
 
+* **无刷新切页后指南正文不显示**（`static/js/core/soft-nav.js`）：`importNode` / `innerHTML` 插入的 `<script>` 是惰性的，但加载器只按 `src` 判断是否已存在，导致 `marked` / `DOMPurify` 等被误判为已加载而未真正执行，正文渲染报 `marked is not defined`。现在为惰性脚本标记 `data-softnav-inert`，只复用真正执行过的脚本，再按顺序重新加载依赖后执行页面脚本。
+
 * **操作后页面元素不自动刷新**（`static/js/core/base.js` 及各页面模板）：
   * 新增统一的 `window.registerPageRefresh(fn)` / `window.refreshPageData()` 机制，通用 `admin-action` 处理器在操作成功后自动调用页面注册的刷新函数。
   * 管理后台用户、指南、音频、背景、建筑、游戏账号、封禁、假人、直播、防火墙、IndexNow、广播、自动维护、系统设置等页面，操作完成后通过既有 API 重新拉取数据并同步列表、计数、徽章、空状态与统计卡片；日志页继续由 SSE 实时推送。

@@ -107,11 +107,16 @@
 
     function loadScript(src) {
         return new Promise(function (resolve) {
-            var exists = Array.prototype.some.call(document.scripts, function (s) { return s.src === src; });
+            // 只认真正执行过的脚本：无刷新切页时 importNode 进来的 script 是惰性的，
+            // 不能因为 DOM 里存在同 src 节点就跳过加载，否则 marked / DOMPurify 等会未定义。
+            var exists = Array.prototype.some.call(document.scripts, function (s) {
+                return s.src === src && !s.hasAttribute('data-softnav-inert');
+            });
             if (exists) return resolve();
             var el = document.createElement('script');
             el.src = src;
             el.async = false;
+            el.setAttribute('data-softnav-loaded', '1');
             el.onload = resolve;
             el.onerror = resolve;
             document.body.appendChild(el);
@@ -254,15 +259,26 @@
         var newMain = doc.getElementById('page-content');
         var curMain = document.getElementById('page-content');
         if (!newMain || !curMain) return false;
-        curMain.replaceWith(document.importNode(newMain, true));
+        var imported = document.importNode(newMain, true);
+        curMain.replaceWith(imported);
+        markInertScripts(imported);
 
         ['page-styles', 'page-modals', 'page-captcha'].forEach(function (id) {
             var next = doc.getElementById(id);
             var cur = document.getElementById(id);
             if (!next || !cur) return;
             cur.innerHTML = next.innerHTML;
+            markInertScripts(cur);
         });
         return true;
+    }
+
+    // importNode / innerHTML 插入的 script 不会执行，标记后由 executeScripts 重新加载执行
+    function markInertScripts(root) {
+        if (!root || !root.querySelectorAll) return;
+        root.querySelectorAll('script').forEach(function (s) {
+            s.setAttribute('data-softnav-inert', '1');
+        });
     }
 
     function navigate(url, push, hash) {
