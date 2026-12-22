@@ -292,25 +292,8 @@ document.addEventListener('keydown', function (e) {
         triggerEnter();
     }
 
-    // 页面离开动画
-    document.addEventListener('click', function (e) {
-        var link = e.target.closest('a[href]');
-        if (!link) return;
-
-        var href = link.getAttribute('href');
-        if (!href || href.startsWith('#') || href.startsWith('http') ||
-            href.startsWith('javascript:') || href.startsWith('mailto:') ||
-            link.target === '_blank' || link.hasAttribute('download')) return;
-
-        if (e.ctrlKey || e.metaKey) return;
-
-        e.preventDefault();
-        document.body.classList.add('page-leaving');
-
-        setTimeout(function () {
-            window.location.href = href;
-        }, 350);
-    });
+    // 站内跳转统一交给 soft-nav.js 处理（无刷新切页）；
+    // 若该脚本不可用，浏览器按原生方式整页跳转。
 
     // 浏览器前进/后退可能直接恢复离场时的页面快照，必须先清理离场状态。
     window.addEventListener('pageshow', function (e) {
@@ -1623,7 +1606,7 @@ document.addEventListener('click', function (e) {
         openSelect(cs);
         return;
     }
-    if (!e.target.closest('[data-custom-select]')) {
+    if (!e.target.closest('[data-custom-select]') && !e.target.closest('.custom-select-dropdown')) {
         document.querySelectorAll('[data-custom-select].is-open').forEach(closeSelect);
     }
 });
@@ -1632,6 +1615,21 @@ document.addEventListener('keydown', function (e) {
         document.querySelectorAll('[data-custom-select].is-open').forEach(closeSelect);
     }
 });
+// 页面滚动 / 窗口缩放时重新定位已展开的下拉，避免 fixed 面板脱离触发器
+function repositionOpenSelects() {
+    document.querySelectorAll('[data-custom-select].is-open').forEach(function (cs) {
+        var trigger = cs.querySelector('[data-trigger]');
+        if (!trigger) return;
+        var rect = trigger.getBoundingClientRect();
+        if (rect.bottom < 0 || rect.top > window.innerHeight) {
+            closeSelect(cs);
+            return;
+        }
+        positionSelect(cs);
+    });
+}
+window.addEventListener('scroll', repositionOpenSelects, true);
+window.addEventListener('resize', repositionOpenSelects);
 // 抬升下拉所在卡片：.pixel-card / .intro-card 的 contain 与 content-visibility
 // 会创建层叠上下文并裁剪溢出内容，若不抬升，展开的下拉会被相邻卡片压住 / 截断
 function toggleSelectCard(cs, open) {
@@ -1640,27 +1638,46 @@ function toggleSelectCard(cs, open) {
     card.classList.toggle('select-open', !!open);
 }
 function positionSelect(cs) {
-    cs.classList.remove('drop-up');
     var trigger = cs.querySelector('[data-trigger]');
-    var dropdown = cs.querySelector('.custom-select-dropdown');
+    var dropdown = cs.__dropdown;
     if (!trigger || !dropdown) return;
     var rect = trigger.getBoundingClientRect();
-    var height = Math.min(dropdown.scrollHeight, 260);
+    var width = rect.width;
+    var height = Math.min(dropdown.scrollHeight || 0, 260);
+    var left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    var top = rect.bottom + 6;
     // 下方空间不足且上方更宽裕时向上展开
-    if (rect.bottom + height + 12 > window.innerHeight && rect.top > height + 12) {
-        cs.classList.add('drop-up');
+    if (top + height + 8 > window.innerHeight && rect.top - height - 6 > 8) {
+        top = rect.top - height - 6;
     }
+    dropdown.style.width = width + 'px';
+    dropdown.style.left = left + 'px';
+    dropdown.style.top = top + 'px';
+    dropdown.style.maxHeight = '260px';
 }
 function openSelect(cs) {
+    if (cs.classList.contains('is-open')) {
+        closeSelect(cs);
+        return;
+    }
+    var dropdown = cs.querySelector('.custom-select-dropdown');
+    if (!dropdown) return;
+    // 挂载到 body：避免被 .pixel-card / .modal-body 的 overflow / contain / transform 裁剪
+    cs.__dropdown = dropdown;
+    dropdown.classList.add('is-portaled');
+    document.body.appendChild(dropdown);
+    dropdown.__select = cs;
     positionSelect(cs);
+    void dropdown.offsetWidth;
     cs.classList.add('is-open');
+    dropdown.classList.add('is-open');
     toggleSelectCard(cs, true);
     var trigger = cs.querySelector('[data-trigger]');
     if (trigger) trigger.setAttribute('aria-expanded', 'true');
     // 选中当前值对应的 option
     var hidden = cs.querySelector('input[type="hidden"]');
     var current = hidden ? hidden.value : '';
-    var opts = cs.querySelectorAll('.custom-select-option');
+    var opts = dropdown.querySelectorAll('.custom-select-option');
     opts.forEach(function (o) { o.classList.remove('is-hover'); });
     opts.forEach(function (o) {
         if (o.getAttribute('data-value') === current) {
@@ -1670,6 +1687,16 @@ function openSelect(cs) {
     });
 }
 function closeSelect(cs) {
+    var dropdown = cs.__dropdown;
+    if (dropdown) {
+        dropdown.classList.remove('is-open', 'is-portaled');
+        dropdown.style.width = '';
+        dropdown.style.left = '';
+        dropdown.style.top = '';
+        dropdown.style.maxHeight = '';
+        cs.appendChild(dropdown);
+        cs.__dropdown = null;
+    }
     cs.classList.remove('is-open');
     toggleSelectCard(cs, false);
     var trigger = cs.querySelector('[data-trigger]');
@@ -1678,7 +1705,8 @@ function closeSelect(cs) {
 document.addEventListener('click', function (e) {
     var opt = e.target.closest('.custom-select-option');
     if (!opt) return;
-    var cs = opt.closest('[data-custom-select]');
+    var dropdown = opt.closest('.custom-select-dropdown');
+    var cs = (dropdown && dropdown.__select) || opt.closest('[data-custom-select]');
     if (!cs) return;
     // 清空之前的选中标记
     cs.querySelectorAll('.custom-select-option.is-selected').forEach(function (o) {

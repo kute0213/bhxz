@@ -114,6 +114,9 @@ def do_something(user_id, value, ip_address):
 - **直播地址**：必须使用同源相对路径（`/live/stream/<ID>.mp3`），禁止用 `request.host_url` 拼接。
 - **直播 ID 拼接**：使用 `channelUrl(tpl, id)`，禁止手写 `replace('/0/', ...)`。
 - **操作后刷新**：写操作成功后必须自动刷新受影响元素。优先在页面注册 `window.registerPageRefresh(fn)`，由通用 `admin-action` 处理器在成功后调用；自定义 `fetch` 写操作直接调用 `window.refreshPageData()`。刷新函数应通过现有 API 重新拉取数据并更新列表、计数、徽章与空状态，禁止让用户手动刷新；只有完全没有列表 API 的页面才允许整页刷新兜底。
+- **无刷新切页约定**：公开站内跳转由 `static/js/core/soft-nav.js` 处理（管理后台、直播、SSE 与下载仍整页加载，避免长连接和页面级监听器重复注册）。页面内容必须放在 `#page-content`，页面样式写在 `{% block extra_style %}`（渲染进 `#page-styles`），页面脚本写在 `{% block extra_script %}`（渲染进 `#page-extra-scripts`），按需组件写在 `{% block page_scripts %}`；不要假设脚本只会在首次整页加载时执行，也不要在页面脚本里缓存跨页面 DOM 引用。
+- **进度条规范**：统一使用 `macros/progress.html` 的 `progress_track()` 或 `.progress-track / .progress-fill`，只允许纯色填充，禁止渐变、发光和扫光。
+- **下拉框规范**：`.custom-select` 会自动挂载到 `body` 并用 `fixed` 定位，页面不要再手写 `overflow: hidden` 或 `z-index` 规避遮挡。
 
 ### 3.4 Tailwind
 

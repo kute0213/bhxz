@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"{% if login_welcome_username %} data-force-loader="1"{% endif %}>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -62,9 +62,31 @@
         
     </script>
     <!-- 入场动画见 base.css：纯 CSS animation，不依赖 JS，避免白屏 -->
-    <noscript><style>.page-content{opacity:1!important;transform:none!important}</style></noscript>
+    <noscript><style>.page-content{opacity:1!important;transform:none!important}.site-loader{display:none!important}</style></noscript>
+    <script>
+    // 首次访问（资源未缓存）或首次登录时展示开场加载动画；
+    // 通过 localStorage 记录时间，24 小时内不再重复展示。
+    (function () {
+        try {
+            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            var force = document.documentElement.getAttribute('data-force-loader') === '1';
+            var key = 'bhxz_loader_at';
+            var last = parseInt(localStorage.getItem(key) || '0', 10) || 0;
+            var stale = !last || (Date.now() - last > 24 * 3600 * 1000);
+            if (!force && !stale) return;
+            document.documentElement.classList.add('loader-pending');
+            // 兜底：脚本异常时也要让页面露出来
+            setTimeout(function () {
+                document.documentElement.classList.add('loader-done');
+                setTimeout(function () {
+                    document.documentElement.classList.remove('loader-pending', 'loader-done');
+                }, 900);
+            }, 7000);
+        } catch (e) {}
+    })();
+    </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css', v='6') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='61') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='62') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script>
     // 全站 AJAX CSRF 防护：自动为所有 fetch/XHR 请求添加 X-CSRF-Token 请求头
@@ -106,7 +128,6 @@
         };
     })();
     </script>
-    {% block extra_style %}{% endblock %}
     {# 全站结构化数据：WebSite + Organization，帮助 Bing / Copilot 识别站点实体 #}
     <script type="application/ld+json">{{ structured_data|tojson }}</script>
     {% if breadcrumb_jsonld %}<script type="application/ld+json">{{ breadcrumb_jsonld|tojson }}</script>{% endif %}
@@ -114,6 +135,23 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
+    <!-- 首次访问 / 首次登录开场动画 -->
+    <div id="site-loader" class="site-loader" role="status" aria-live="polite">
+        <div class="site-loader-panel left"></div>
+        <div class="site-loader-panel right"></div>
+        <div class="site-loader-core">
+            <div class="site-loader-mark"><img src="{{ url_for('main.favicon') }}" alt=""></div>
+            <div class="site-loader-title">{{ copyright_site_name }}</div>
+            <div class="site-loader-bar"><span></span></div>
+            <div class="site-loader-tip">正在加载站点资源…</div>
+        </div>
+    </div>
+    <!-- 无刷新切页顶部细进度条 -->
+    <div id="soft-nav-bar" class="soft-nav-bar" aria-hidden="true"></div>
+
+    {# 页面级样式：放在 body 顶部，便于无刷新切页时整体替换；加载顺序仍在全站样式之后 #}
+    <div id="page-styles">{% block extra_style %}{% endblock %}</div>
+
     <!-- 鼠标跟随光晕 -->
     <div class="mouse-glow" id="mouse-glow"></div>
 
@@ -462,16 +500,16 @@
         </div>
     </nav>
 
-    <main class="page-content">
+    <main class="page-content" id="page-content">
     {% block content %}{% endblock %}
     </main>
 
     {# 页面级弹窗挂载点（在 body 下，不受 .page-content 的 transform 影响） #}
-    {% block page_modals %}{% endblock %}
+    <div id="page-modals">{% block page_modals %}{% endblock %}</div>
 
     <!-- 图形验证码弹窗：按需加载——仅在需要验证码的页面通过 captcha_modal 块引入（见 macros/modal.html）。
          不再全站渲染，避免每个页面都加载用不到的模板。 -->
-    {% block captcha_modal %}{% endblock %}
+    <div id="page-captcha">{% block captcha_modal %}{% endblock %}</div>
 
     {# 全局「编辑标签」弹窗：音频标签编辑等场景复用（标签输入框见 macros/forms.html 的 tags_field） #}
     {% from 'macros/modal.html' import modal_shell %}
@@ -488,9 +526,9 @@
         </div>
     {% endcall %}
 
-    <script src="{{ url_for('static', filename='js/core/base.js', v='33') }}"></script>
+    <script src="{{ url_for('static', filename='js/core/base.js', v='34') }}"></script>
     {# 页面按需加载的公共组件（如 uploader.js / search.js / video-player.js），避免全站加载 #}
-    {% block page_scripts %}{% endblock %}
+    <div id="page-scripts">{% block page_scripts %}{% endblock %}</div>
 
     {# 统一弹窗控制器 #}
     {% from 'macros/modal.html' import modal_close_script %}
@@ -521,7 +559,10 @@
     </script>
     {% endif %}
     {% endwith %}
-    {% block extra_script %}{% endblock %}
+    <div id="page-extra-scripts">{% block extra_script %}{% endblock %}</div>
+
+    {# 无刷新切页：仅替换内容容器与页面脚本，导航与全局组件保持不重建 #}
+    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='1') }}"></script>
 
     {# 工信部备案 & 公安备案 & 版权（非首页的独立页脚，首页已内嵌） #}
     {% block beian_footer %}

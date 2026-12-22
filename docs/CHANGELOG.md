@@ -6,7 +6,16 @@
 
 ### 新增
 
+* **首次加载开场动画**（`static/templates/base.html`、`static/css/base.css`、`static/js/core/soft-nav.js`）：首次访问（本地无缓存记录）或首次登录时展示斜切双面板加载页，`window.load` 后向两侧展开并淡出；24 小时内再次访问不重复展示，`prefers-reduced-motion` 下自动简化。
+* **无刷新切页**（`static/js/core/soft-nav.js`、`static/templates/base.html`）：拦截站内链接，`fetch` 新页面后只替换 `#page-content`、`#page-styles`、`#page-modals`、`#page-captcha`、`#page-extra-scripts`，同步标题 / 描述 / canonical / 导航激活态，并重新执行页面脚本；异常自动回退原生跳转，管理后台、SSE、直播、下载与退出登录仍走整页加载以保证稳定性。
+* **下拉框挂载到 body**（`static/js/core/base.js`、`static/css/base.css`）：`.custom-select` 展开时移到 `body` 并使用 `fixed` 定位，随滚动 / 缩放重新定位，彻底修复卡片与弹窗内下拉被裁剪的问题。
 * **音频上传支持 MP4**（`config.py`、`services/music/upload/`、`static/templates/music/upload.html`）：大喇叭音频允许上传 `.mp4`，ffmpeg 通过 `-map 0:a` 自动提取音轨并转码为 HLS 与唱片 MP3，原始视频文件在转码完成后删除。
+
+### 界面
+
+* **导航栏动画精简**（`static/css/base.css`）：去掉回弹曲线、悬停位移、下拉缩放、渐变激活条与文字发光，统一为颜色 / 背景 160ms 过渡。
+* **进度条扁平化**（`static/css/base.css`）：移除进度条的渐变、外发光、扫光与不确定态渐变，统一为纯色填充。
+* **管理后台与浅色页面配色修正**（`static/css/base.css`）：补全 `bg-forest-*` 深色工具类到白色磨砂玻璃的映射，统一表格悬停、输入框、徽章与日志面板背景，消除浅色页面上的突兀深色块。
 
 ### 修复
 

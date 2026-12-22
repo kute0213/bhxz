@@ -18,6 +18,42 @@ def test_glass_bg_is_solid_color():
     assert 'rgba(255, 255, 255' in value
 
 
+def test_base_page_supports_soft_navigation():
+    """无刷新切页依赖的容器与脚本必须存在。"""
+    root = Path(__file__).resolve().parents[2]
+    html = (root / 'static/templates/base.html').read_text(encoding='utf-8')
+    for token in (
+        'id="page-content"',
+        'id="page-styles"',
+        'id="page-modals"',
+        'id="page-extra-scripts"',
+        'js/core/soft-nav.js',
+        'id="site-loader"',
+    ):
+        assert token in html
+
+
+def test_progress_bars_are_flat():
+    """进度条只允许纯色填充，不允许渐变与发光。"""
+    root = Path(__file__).resolve().parents[2]
+    css = (root / 'static/css/base.css').read_text(encoding='utf-8')
+    match = re.search(r'\.progress-fill \{(.*?)\}', css, re.S)
+    assert match, '未找到 .progress-fill 样式'
+    block = match.group(1)
+    assert 'gradient' not in block
+    assert 'box-shadow' not in block
+    assert '.progress-fill::before { content: none; }' in css
+
+
+def test_custom_select_dropdown_is_portaled():
+    """下拉框挂载到 body，避免被卡片 / 弹窗裁剪。"""
+    root = Path(__file__).resolve().parents[2]
+    css = (root / 'static/css/base.css').read_text(encoding='utf-8')
+    js = (root / 'static/js/core/base.js').read_text(encoding='utf-8')
+    assert '.custom-select-dropdown.is-portaled' in css
+    assert 'document.body.appendChild(dropdown)' in js
+
+
 def test_settings_page_uses_shared_layout():
     with app_module.app.test_request_context('/admin/settings'):
         html = render_template('admin/settings.html')
