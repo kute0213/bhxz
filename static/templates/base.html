@@ -30,11 +30,13 @@
     <link rel="icon" type="image/svg+xml" href="{{ url_for('main.favicon', v='2') }}">
     <!-- 本地字体定义（站酷庆科黄油体 + 站酷快乐体 + JetBrains Mono，零 CDN） -->
     <link rel="stylesheet" href="{{ url_for('static', filename='lib/fonts/fonts.css', v='3') }}">
+    <!-- 页面生命周期管理：必须在任何页面脚本之前加载，用于无刷新切页时释放页面级资源 -->
+    <script src="{{ url_for('static', filename='js/core/page-lifecycle.js', v='4') }}" data-page-global="1"></script>
     <!-- 本地Lucide图标库：必须同步加载，base.js 在解析阶段就会调用 createIcons -->
-    <script src="{{ url_for('static', filename='lib/lucide/lucide.min.js', v='1') }}"></script>
+    <script src="{{ url_for('static', filename='lib/lucide/lucide.min.js', v='1') }}" data-page-global="1"></script>
     <!-- 关键CSS内联：防止白屏闪烁 -->
     <style>body{background:#f3f6fa;font-family:"ZCOOL QingKe HuangYou","Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC","WenQuanYi Micro Hei",Arial,sans-serif}</style>
-    <script>
+    <script data-page-global="1">
         document.documentElement.classList.add('js');
         // JS 保底：1.5 秒后无论 JS 是否正常，强制显示页面内容
         (function() {
@@ -63,7 +65,7 @@
     </script>
     <!-- 入场动画见 base.css：纯 CSS animation，不依赖 JS，避免白屏 -->
     <noscript><style>.page-content{opacity:1!important;transform:none!important}.site-loader{display:none!important}</style></noscript>
-    <script>
+    <script data-page-global="1">
     // 首次访问（资源未缓存）或首次登录时展示开场加载动画；
     // 通过 localStorage 记录时间，24 小时内不再重复展示。
     (function () {
@@ -88,7 +90,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css', v='6') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='62') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script>
+    <script data-page-global="1">
     // 全站 AJAX CSRF 防护：自动为所有 fetch/XHR 请求添加 X-CSRF-Token 请求头
     (function() {
         var token = document.querySelector('meta[name="csrf-token"]');
@@ -170,7 +172,7 @@
     <div class="site-background" data-background-url="{{ url_for('backgrounds.serve_site_background') }}" style="background-size: {{ background_image_size }};"></div>
     <div class="site-background-overlay"></div>
     <noscript><style>.site-background{background-image:url('{{ url_for('backgrounds.serve_site_background') }}');opacity:1!important}</style></noscript>
-    <script>
+    <script data-page-global="1">
     (function () {
         var bg = document.querySelector('.site-background');
         if (!bg) return;
@@ -526,7 +528,7 @@
         </div>
     {% endcall %}
 
-    <script src="{{ url_for('static', filename='js/core/base.js', v='34') }}"></script>
+    <script src="{{ url_for('static', filename='js/core/base.js', v='34') }}" data-page-global="1"></script>
     {# 页面按需加载的公共组件（如 uploader.js / search.js / video-player.js），避免全站加载 #}
     <div id="page-scripts">{% block page_scripts %}{% endblock %}</div>
 
@@ -534,16 +536,16 @@
     {% from 'macros/modal.html' import modal_close_script %}
     {{ modal_close_script() }}
 
-    <script src="{{ url_for('static', filename='js/pages/main.js', v='13') }}"></script>
+    <script src="{{ url_for('static', filename='js/pages/main.js', v='13') }}" data-page-global="1"></script>
     {% if login_welcome_username %}
-    <script>
+    <script data-page-global="1">
         Toast.success({{ ('欢迎来到滨海小镇，' ~ login_welcome_username)|tojson }});
     </script>
     {% endif %}
     {# 统一 flash 消息 → Toast 提示（保持原样，移除内联渲染） #}
     {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
-    <script>
+    <script data-page-global="1">
     (function() {
         var messages = [
             {% for category, message in messages %}
@@ -562,7 +564,7 @@
     <div id="page-extra-scripts">{% block extra_script %}{% endblock %}</div>
 
     {# 无刷新切页：仅替换内容容器与页面脚本，导航与全局组件保持不重建 #}
-    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='3') }}" data-page-global="1"></script>
 
     {# 工信部备案 & 公安备案 & 版权（非首页的独立页脚，首页已内嵌） #}
     {% block beian_footer %}

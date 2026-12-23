@@ -57,8 +57,9 @@
         return url.origin === location.origin;
     }
 
-    // 管理后台、直播、SSE、下载与退出登录仍使用整页加载，避免长连接和页面级监听器重复注册
-    var BLOCKED_PATH = /^\/(?:logout(?:\/|$)|live(?:\/|$)|admin(?:\/|$)|api(?:\/|$)|live\/stream(?:\/|$))/;
+    // 只排除确实不能软导航的地址：退出登录、JSON 接口、后台下载、流媒体与站点图标；
+    // 其它页面（含管理后台、直播、SSE）都由页面生命周期管理器负责清理旧资源。
+    var BLOCKED_PATH = /^\/(?:logout(?:\/|$)|api(?:\/|$)|admin\/api(?:\/|$)|live\/stream(?:\/|$)|favicon(?:\/|$))/;
     var FILE_EXT = /\.(?:pdf|zip|rar|7z|gz|tar|mp3|mp4|m4a|wav|ogg|webp|png|jpe?g|gif|svg|ico|xml|txt|json|m3u8|ts|opus|webmanifest|woff2?|ttf|otf)$/i;
 
     function canSoftNavigate(link, url) {
@@ -284,6 +285,10 @@
     function navigate(url, push, hash) {
         if (navigating) return;
         navigating = true;
+        // 先释放旧页面创建的所有页面级资源：定时器、监听、轮询、SSE、麦克风等
+        if (window.pageLifecycle && typeof window.pageLifecycle.dispose === 'function') {
+            window.pageLifecycle.dispose();
+        }
         setBar('loading');
 
         fetch(url, {

@@ -19,6 +19,12 @@
 
 ### 修复
 
+* **切页后旧页面定时器 / 异步请求报错**（`static/js/core/page-lifecycle.js`、`static/js/core/soft-nav.js`、`static/templates/base.html`）：
+  * 新增页面生命周期管理器：自动跟踪页面脚本创建的 `setTimeout / setInterval / requestAnimationFrame`、事件监听、`IntersectionObserver / MutationObserver / ResizeObserver`、`EventSource / WebSocket / Worker`、麦克风流与 `AudioContext`，切页前统一清理；旧页面回调按代次失效。
+  * 包装 `fetch` 与 `Response.json/text`：切页后旧请求的 `.then / .catch` 不再执行，避免去操作已移除的 DOM。
+  * 切页后 2 秒过渡窗口内拦截旧页面产生的 null 属性错误与 `AbortError`，作为兜底。
+  * 修复 `EventSource` 静态常量在严格模式下赋值导致的初始化异常，生命周期管理器现在能可靠生效。
+* **所有页面支持无刷新切页**（`static/js/core/soft-nav.js`、`core/middleware.py`）：管理后台、直播、日志 SSE 等页面不再整页加载，旧页面的监听器、轮询与长连接由生命周期管理器统一释放；`Permissions-Policy` 全站放行本域麦克风，软导航进入直播录音页也能正常取用麦克风。
 * **无刷新切页后指南正文不显示**（`static/js/core/soft-nav.js`）：`importNode` / `innerHTML` 插入的 `<script>` 是惰性的，但加载器只按 `src` 判断是否已存在，导致 `marked` / `DOMPurify` 等被误判为已加载而未真正执行，正文渲染报 `marked is not defined`。现在为惰性脚本标记 `data-softnav-inert`，只复用真正执行过的脚本，再按顺序重新加载依赖后执行页面脚本。
 
 * **操作后页面元素不自动刷新**（`static/js/core/base.js` 及各页面模板）：

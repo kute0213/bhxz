@@ -63,14 +63,15 @@ CSP_POLICY = (
     "frame-ancestors 'self'"
 )
 
-# 浏览器功能权限：默认全部拒绝（空列表 = 禁止），仅放行本域剪贴板写入（复制链接按钮）。
+# 浏览器功能权限：默认拒绝敏感能力，仅放行本域剪贴板写入与麦克风。
+# 麦克风仍由浏览器逐次询问用户授权；全站放行是为了无刷新切页进入直播页时
+# 不需要整页刷新也能取得麦克风权限。
 PERMISSIONS_POLICY = (
-    "geolocation=(), camera=(), microphone=(), payment=(), usb=(), "
+    "geolocation=(), camera=(), microphone=(self), payment=(), usb=(), "
     "magnetometer=(), gyroscope=(), accelerometer=(), clipboard-write=(self)"
 )
 
-# 音频直播页面需要采集麦克风做实时录音直播，仅对这些路径放行 microphone=(self)。
-# 注意不要全站放行：其他页面没有录音需求，保持默认拒绝更安全。
+# 音频直播页面同样使用放行麦克风的策略（保留独立常量，便于后续按需收紧）。
 LIVE_MIC_PERMISSIONS_POLICY = (
     "geolocation=(), camera=(), microphone=(self), payment=(), usb=(), "
     "magnetometer=(), gyroscope=(), accelerometer=(), clipboard-write=(self)"
@@ -159,6 +160,7 @@ def _set_security_headers(response):
         response.headers.setdefault('Feature-Policy', LIVE_MIC_FEATURE_POLICY)
     else:
         response.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
+        response.headers.setdefault('Feature-Policy', LIVE_MIC_FEATURE_POLICY)
 
     # ---- 跨源隔离 ----
     response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')

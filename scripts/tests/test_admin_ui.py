@@ -28,6 +28,8 @@ def test_base_page_supports_soft_navigation():
         'id="page-modals"',
         'id="page-extra-scripts"',
         'js/core/soft-nav.js',
+        'js/core/page-lifecycle.js',
+        'data-page-global="1"',
         'id="site-loader"',
     ):
         assert token in html

@@ -136,7 +136,7 @@
  # 在 base.html 底部加载。
  ##}
 {% macro modal_close_script() -%}
-<script>
+<script data-page-global="1">
 // 统一弹窗控制器（打开/关闭页面级弹窗，使用 .open class 触发 CSS 过渡动画）
 window.openModal = function(id) {
     var el = document.getElementById(id);
