@@ -6,7 +6,8 @@
 
 ### 新增
 
-* **统一加载页 + 无刷新切页骨架**（`static/templates/base.html`、`static/css/base.css`、`static/js/core/soft-nav.js`）：每次整页加载在 HTML 解析阶段就展示加载页（站点背景 + 斜切双面板 + 站点标识），真实等待 `window.load` 与 `document.fonts.ready`（最短 350ms、15 秒兜底）后向两侧展开淡出；不再依赖 localStorage 判断「首次访问」，也不再显示任何进度条。
+* **统一加载页 + 无刷新切页骨架**（`static/templates/base.html`、`static/js/core/soft-nav.js`）：每次整页加载在 HTML 解析阶段就展示加载页（站点背景 + 斜切双面板 + 站点标识），真实等待 `window.load` 与 `document.fonts.ready`（最短 350ms、15 秒兜底）后向两侧展开淡出；不再依赖 localStorage 判断「首次访问」，也不再显示任何进度条。
+* **加载页首屏零依赖**（`static/templates/base.html`）：加载页样式内联到 `<head>` 最前面（早于所有外部 CSS / 字体 / 脚本），标题与提示改用系统字体避免字体加载后重排抖动；站点背景图与站点图标以 `<link rel="preload" as="image" fetchpriority="high">` 最先获取；`base.css` 中重复的加载页样式已移除，只保留软导航顶部进度条。
 * **无刷新切页**（`static/js/core/soft-nav.js`、`static/templates/base.html`）：拦截站内链接，`fetch` 新页面后只替换 `#page-content`、`#page-styles`、`#page-modals`、`#page-captcha`、`#page-extra-scripts`，同步标题 / 描述 / canonical / 导航激活态，并重新执行页面脚本；异常自动回退原生跳转，管理后台、SSE、直播、下载与退出登录仍走整页加载以保证稳定性。
 * **下拉框挂载到 body**（`static/js/core/base.js`、`static/css/base.css`）：`.custom-select` 展开时移到 `body` 并使用 `fixed` 定位，随滚动 / 缩放重新定位，彻底修复卡片与弹窗内下拉被裁剪的问题。
 * **音频上传支持 MP4**（`config.py`、`services/music/upload/`、`static/templates/music/upload.html`）：大喇叭音频允许上传 `.mp4`，ffmpeg 通过 `-map 0:a` 自动提取音轨并转码为 HLS 与唱片 MP3，原始视频文件在转码完成后删除。
@@ -30,6 +31,7 @@
 
 ### 修复
 
+* **加载完成时闪一下**（`static/templates/base.html`、`static/css/base.css`）：根因有三处——加载页外层自带不透明底色，面板滑出后仍要等 760ms 才移除元素，形成「硬切」；站点背景图由 JS 异步加载，收起后才淡入；页面内容可能还在入场动画中。现在收起前先把 `.page-content` 置为最终可见状态、等待 `.site-background` 加上 `bg-loaded` 并立即切到不透明（最多等 2.5s），再滑出面板；同时 `.loader-done #site-loader` 的底色淡出为 `rgba(248,250,252,0)`，与面板滑出交叉过渡，不再闪白。
 * **点击搜索框没有反应**（`static/js/core/soft-nav.js`）：`search.js` 通过 `#page-scripts` 加载，旧实现按 `src` 判断「已加载就跳过」，软导航后新页面的搜索框始终没有绑定展开 / 输入事件。现在 `#page-scripts` 与 `#page-extra-scripts` 中的页面组件在每次切页后都重新执行，仅跳过 `data-page-global="1"` 的基础设施脚本；组件注册的文档级监听由页面生命周期管理器在下次切页时清理。
 * **切页后旧页面定时器 / 异步请求报错**（`static/js/core/page-lifecycle.js`、`static/js/core/soft-nav.js`、`static/templates/base.html`）：
   * 新增页面生命周期管理器：自动跟踪页面脚本创建的 `setTimeout / setInterval / requestAnimationFrame`、事件监听、`IntersectionObserver / MutationObserver / ResizeObserver`、`EventSource / WebSocket / Worker`、麦克风流与 `AudioContext`，切页前统一清理；旧页面回调按代次失效。

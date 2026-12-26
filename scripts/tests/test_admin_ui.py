@@ -76,6 +76,39 @@ def test_site_loader_waits_for_real_resources_without_progress_bar():
     assert 'loaderBar' not in css
 
 
+def test_site_loader_assets_load_first():
+    """加载页样式必须内联在 head 最前，且背景 / 图标要最先预加载。"""
+    root = Path(__file__).resolve().parents[2]
+    html = (root / 'static/templates/base.html').read_text(encoding='utf-8')
+    head = html.split('</head>', 1)[0]
+
+    style_at = head.find('id="site-loader-style"')
+    assert style_at != -1, '加载页样式未内联'
+    # 必须早于任何外部样式表 / 脚本，保证首屏零依赖
+    for marker in ('rel="stylesheet"', '<script'):
+        pos = head.find(marker)
+        assert pos == -1 or style_at < pos, '加载页样式应早于 ' + marker
+
+    assert 'rel="preload" as="image"' in head
+    assert 'serve_site_background' in head
+
+    # 样式已迁到内联后，base.css 不再重复定义加载页
+    css = (root / 'static/css/base.css').read_text(encoding='utf-8')
+    assert '.site-loader-panel' not in css
+    assert '.site-loader {' not in css
+
+
+def test_site_loader_reveal_avoids_flash():
+    """收起前要先显示页面内容并等背景就绪，避免收起瞬间闪白。"""
+    root = Path(__file__).resolve().parents[2]
+    html = (root / 'static/templates/base.html').read_text(encoding='utf-8')
+    assert 'page-ready' in html
+    assert 'bg-loaded' in html
+    assert 'slideOut' in html
+    # 加载页底色在收起时必须淡出为透明，否则会硬切到页面造成闪烁
+    assert 'background-color:rgba(248,250,252,0)' in html
+
+
 def test_custom_select_dropdown_is_portaled():
     """下拉框挂载到 body，避免被卡片 / 弹窗裁剪。"""
     root = Path(__file__).resolve().parents[2]

@@ -3,6 +3,39 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <!-- 加载页首屏样式：内联在 head 最前面，不依赖任何外部 CSS / 字体 / 脚本，
+         确保加载页在解析阶段就以最终样式出现，不会出现无样式白屏或收起时闪烁。
+         标题与提示使用系统字体，避免字体加载完成后重新排版抖动。 -->
+    <style id="site-loader-style">
+        #site-loader.site-loader{position:fixed;inset:0;z-index:100000;overflow:hidden;background-color:#f8fafc;pointer-events:auto;transition:background-color .35s ease}
+        #site-loader .site-loader-bg{position:absolute;inset:-2%;background-position:center;background-size:cover;transition:opacity .35s ease}
+        #site-loader .site-loader-scrim{position:absolute;inset:0;background:rgba(243,246,250,.62);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);transition:opacity .35s ease}
+        #site-loader .site-loader-panel{position:absolute;inset:0;background:rgba(255,255,255,.34);-webkit-backdrop-filter:blur(16px) saturate(120%);backdrop-filter:blur(16px) saturate(120%);transition:transform .72s cubic-bezier(.72,0,.22,1);will-change:transform}
+        #site-loader .site-loader-panel.left{clip-path:polygon(0 0,57% 0,43% 100%,0 100%)}
+        #site-loader .site-loader-panel.right{clip-path:polygon(57% 0,100% 0,100% 100%,43% 100%)}
+        #site-loader .site-loader-core{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;transition:opacity .28s ease .1s}
+        #site-loader .site-loader-mark{width:72px;height:72px;border-radius:20px;background:#fff;border:1px solid rgba(2,132,199,.18);display:flex;align-items:center;justify-content:center;box-shadow:0 12px 30px rgba(15,23,42,.08);animation:loaderFloat 2.4s ease-in-out infinite}
+        #site-loader .site-loader-mark img{width:44px;height:44px;object-fit:contain}
+        #site-loader .site-loader-title{font-family:"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-size:1.12rem;font-weight:700;letter-spacing:.1em;color:#1a2230}
+        #site-loader .site-loader-tip{font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:.8rem;letter-spacing:.05em;color:rgba(26,34,48,.52)}
+        @keyframes loaderFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+        /* 收起：面板向两侧滑出，加载页底色同步淡出为透明。
+           页面内容在滑出前已经是最终状态，因此不会出现「先白一下再出现内容」。 */
+        .loader-done #site-loader .site-loader-panel.left{transform:translate3d(-101%,0,0)}
+        .loader-done #site-loader .site-loader-panel.right{transform:translate3d(101%,0,0)}
+        .loader-done #site-loader .site-loader-bg,
+        .loader-done #site-loader .site-loader-scrim{opacity:0}
+        .loader-done #site-loader .site-loader-core{opacity:0}
+        .loader-done #site-loader{background-color:rgba(248,250,252,0);pointer-events:none}
+        @media (prefers-reduced-motion:reduce){
+            #site-loader .site-loader-panel,#site-loader .site-loader-core,#site-loader .site-loader-mark{transition:none!important;animation:none!important}
+        }
+    </style>
+    {# 加载页资源最先获取：背景图与站点图标以高优先级预加载，避免收起后二次淡入 #}
+    {% if background_images %}
+    <link rel="preload" as="image" href="{{ url_for('backgrounds.serve_site_background') }}" fetchpriority="high">
+    {% endif %}
+    <link rel="preload" as="image" href="{{ url_for('main.favicon') }}">
     <title>{% set page_title = self.title()|striptags|trim %}{% if page_title %}{{ page_title }}{% if '滨海小镇' not in page_title %} - 滨海小镇{% endif %}{% else %}滨海小镇 - Minecraft 服务器社区{% endif %}</title>
     <!-- SEO / GEO：每个页面都输出 meta description，子模板可覆盖 description 块 -->
     <meta name="description" content="{% block description %}滨海小镇是一个面向 Minecraft 玩家的服务器社区，提供服务器实时状态与在线玩家查询、模组介绍、玩家公共建筑、服务器指南、大喇叭音频和网页地图，欢迎加入小镇与玩家一起创造和分享。{% endblock %}">
@@ -66,13 +99,32 @@
     <!-- 入场动画见 base.css：纯 CSS animation，不依赖 JS，避免白屏 -->
     <noscript><style>.page-content{opacity:1!important;transform:none!important}.site-loader{display:none!important}</style></noscript>
     <script data-page-global="1">
-    // 加载页在 HTML 解析阶段就已经显示；真实等待 window.load 与字体就绪后由 soft-nav.js 收起。
-    // 这里提供全局收起函数与 15 秒兜底，避免极端情况下脚本异常导致页面被永久遮挡。
+    // 加载页在 HTML 解析阶段就已经显示（样式已内联在 head 最前）。
+    // 收起前先确保「页面内容已可见 + 站点背景已就绪」，再滑出面板，
+    // 避免收起瞬间先露出白底、再慢慢淡入背景造成的闪烁。
     (function () {
         var finished = false;
-        window.hideSiteLoader = function () {
-            if (finished) return;
-            finished = true;
+
+        // 让页面内容立刻处于最终可见状态（跳过入场动画，避免与收起动画叠加）
+        function revealContent() {
+            var pc = document.querySelector('.page-content');
+            if (!pc) return;
+            pc.style.setProperty('opacity', '1', 'important');
+            pc.style.setProperty('transform', 'translateY(0)', 'important');
+            pc.classList.add('page-ready');
+        }
+
+        // 站点背景图已解码 → 立刻切到不透明（此时仍在加载页下面，用户看不到跳变）
+        function backgroundReady() {
+            var bg = document.querySelector('.site-background');
+            if (!bg) return true;
+            if (!bg.classList.contains('bg-loaded')) return false;
+            bg.style.transition = 'none';
+            bg.style.opacity = '1';
+            return true;
+        }
+
+        function slideOut() {
             var root = document.documentElement;
             var el = document.getElementById('site-loader');
             root.classList.add('loader-done');
@@ -80,12 +132,28 @@
                 if (el && el.parentNode) el.parentNode.removeChild(el);
                 root.classList.remove('loader-done');
             }, 760);
+        }
+
+        window.hideSiteLoader = function () {
+            if (finished) return;
+            finished = true;
+            revealContent();
+            var started = Date.now();
+            (function waitBackground() {
+                // 背景图最多等 2.5 秒，超时也照常收起，避免异常时长期遮挡；
+                // 正常情况下背景在此窗口内就绪，收起后不会再二次淡入。
+                if (backgroundReady() || Date.now() - started > 2500) {
+                    slideOut();
+                    return;
+                }
+                setTimeout(waitBackground, 40);
+            })();
         };
         setTimeout(window.hideSiteLoader, 15000);
     })();
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css', v='6') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='64') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='65') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script data-page-global="1">
     // 全站 AJAX CSRF 防护：自动为所有 fetch/XHR 请求添加 X-CSRF-Token 请求头

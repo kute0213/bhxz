@@ -2135,53 +2135,9 @@ pre::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
 
 /* ============================================================
    全站加载页
-   —— HTML 解析阶段即显示，真实等待资源与字体就绪后收起；
-   —— 带站点背景图，不显示任何进度条。
+   —— 样式已内联到 base.html 的 <head> 最前面（首屏零依赖、不闪）。
+      这里不再重复定义 .site-loader 相关规则，只保留软导航顶部进度条。
    ============================================================ */
-.site-loader {
-    position: fixed; inset: 0; z-index: 100000; overflow: hidden;
-    background: #eef3f9; pointer-events: auto;
-}
-.site-loader-bg {
-    position: absolute; inset: -2%;
-    background-position: center; background-size: cover;
-    transition: opacity 0.35s ease;
-}
-.site-loader-scrim {
-    position: absolute; inset: 0; background: rgba(243,246,250,0.62);
-    backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px);
-    transition: opacity 0.35s ease;
-}
-.site-loader-panel {
-    position: absolute; inset: 0;
-    background: rgba(255,255,255,0.34);
-    backdrop-filter: blur(16px) saturate(120%); -webkit-backdrop-filter: blur(16px) saturate(120%);
-    transition: transform 0.72s cubic-bezier(0.72, 0, 0.22, 1);
-    will-change: transform;
-}
-.site-loader-panel.left { clip-path: polygon(0 0, 57% 0, 43% 100%, 0 100%); }
-.site-loader-panel.right { clip-path: polygon(57% 0, 100% 0, 100% 100%, 43% 100%); }
-.loader-done .site-loader-panel.left { transform: translate3d(-101%, 0, 0); }
-.loader-done .site-loader-panel.right { transform: translate3d(101%, 0, 0); }
-.loader-done .site-loader-bg,
-.loader-done .site-loader-scrim { opacity: 0; }
-.loader-done .site-loader { pointer-events: none; }
-.site-loader-core {
-    position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 15px;
-    transition: opacity 0.28s ease 0.1s;
-}
-.loader-done .site-loader-core { opacity: 0; }
-.site-loader-mark {
-    width: 72px; height: 72px; border-radius: 20px; background: #fff;
-    border: 1px solid rgba(2,132,199,0.18); display: flex; align-items: center; justify-content: center;
-    box-shadow: 0 12px 30px rgba(15,23,42,0.08);
-    animation: loaderFloat 2.4s ease-in-out infinite;
-}
-.site-loader-mark img { width: 44px; height: 44px; object-fit: contain; }
-.site-loader-title { font-size: 1.12rem; font-weight: 700; letter-spacing: 0.1em; color: var(--text-primary); }
-.site-loader-tip { font-size: 0.8rem; letter-spacing: 0.05em; color: var(--text-muted); }
-@keyframes loaderFloat { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
 
 /* 无刷新切页顶部细进度条（纯色，无渐变 / 发光） */
 .soft-nav-bar {
@@ -2193,7 +2149,7 @@ pre::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.24); }
 .soft-nav-bar.is-done { opacity: 0; transform: scaleX(1); }
 
 @media (prefers-reduced-motion: reduce) {
-    .site-loader-panel, .site-loader-core, .site-loader-mark, .soft-nav-bar {
+    .soft-nav-bar {
         transition: none !important; animation: none !important;
     }
 }
