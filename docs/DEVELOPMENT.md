@@ -120,10 +120,12 @@ def do_something(user_id, value, ip_address):
   - `#page-modals` / `#page-captcha`：页面弹窗；
   - `#page-scripts`：`{% block page_scripts %}` 按需组件；
   - `#page-extra-scripts`：`{% block extra_script %}` 页面脚本。
-  不要假设脚本只会在首次整页加载时执行，也不要在页面脚本里缓存跨页面 DOM 引用。无刷新切页会把新页面脚本标记为惰性后按顺序重新执行；不要依赖「DOM 中已有同 src 脚本」判断依赖已加载。
+  `#page-scripts` 里的组件脚本（如 `search.js`）在每次切页后都会重新执行，因为它们需要绑定新 DOM；只有 `data-page-global="1"` 的基础设施脚本会被跳过。因此组件脚本必须写成幂等 IIFE：不要重复往 `document` / `window` 注册长期监听（页面生命周期会在切页时清理页面脚本注册的监听），也不要在页面脚本里缓存跨页面 DOM 引用。
+- **加载页**：`#site-loader` 在 HTML 解析阶段就显示，`soft-nav.js` 的 `initSiteLoader()` 真实等待 `window.load` 与 `document.fonts.ready`（最短 350ms、15 秒兜底）后调用 `window.hideSiteLoader()` 收起。加载页带站点背景、不显示进度条；不要重新引入假进度条或「首次访问才显示」的 localStorage 判断。
 - **页面生命周期**：`static/js/core/page-lifecycle.js` 会自动跟踪页面脚本创建的定时器、事件监听、Observer、EventSource / WebSocket / Worker、麦克风流与 AudioContext，并在切页前统一销毁；页面脚本无需手写清理。若使用未覆盖的资源，调用 `window.pageLifecycle.track(obj)` 或 `window.pageLifecycle.onDispose(fn)` 注册清理。基础脚本（`base.js` / `main.js` / `soft-nav.js` / `modal_close_script` 等）必须标记 `data-page-global="1"`，其全局监听不会被清理。
-- **进度条规范**：统一使用 `macros/progress.html` 的 `progress_track()` 或 `.progress-track / .progress-fill`，只允许纯色填充，禁止渐变、发光和扫光。
+- **进度条规范**：统一使用 `macros/progress.html` 的 `progress_track()` 或 `.progress-track / .progress-fill`，只允许纯色或同色系单色渐变，禁止多色渐变、发光和扫光。
 - **下拉框规范**：`.custom-select` 会自动挂载到 `body` 并用 `fixed` 定位，页面不要再手写 `overflow: hidden` 或 `z-index` 规避遮挡。
+- **导航下拉规范**：`.desktop-nav-dropdown` 与导航项之间存在 8px 间距，由 `.desktop-nav-item::after` 与 `.desktop-nav-dropdown::before` 两块透明悬停桥覆盖；调整下拉偏移时必须同步调整悬停桥高度，否则鼠标斜向移动时下拉会提前收起。
 
 ### 3.4 Tailwind
 

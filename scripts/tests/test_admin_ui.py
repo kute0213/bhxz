@@ -1,5 +1,6 @@
 """管理后台模板回归测试：统一页面骨架与关键交互容器。"""
 
+import colorsys
 import re
 from pathlib import Path
 
@@ -47,6 +48,34 @@ def test_progress_bars_are_flat():
     assert '.progress-fill::before { content: none; }' in css
 
 
+def test_soft_nav_reloads_page_components():
+    """页面组件（search.js 等）必须在每次软导航后重新执行，否则新 DOM 没有事件绑定。"""
+    root = Path(__file__).resolve().parents[2]
+    js = (root / 'static/js/core/soft-nav.js').read_text(encoding='utf-8')
+    assert 'GLOBAL_ASSET' in js and 'isGlobalAsset' in js
+    assert 'loadPageComponents' in js
+    # 旧实现会按 src 判断「已加载就跳过」，这会让页面组件二次进入时失效
+    assert 'script[src="' not in js
+
+
+def test_site_loader_waits_for_real_resources_without_progress_bar():
+    """加载页要真实等待资源与字体，带背景，且不再显示进度条。"""
+    root = Path(__file__).resolve().parents[2]
+    js = (root / 'static/js/core/soft-nav.js').read_text(encoding='utf-8')
+    assert 'document.fonts.ready' in js
+    assert "addEventListener('load'" in js
+
+    html = (root / 'static/templates/base.html').read_text(encoding='utf-8')
+    loader = re.search(r'id="site-loader".*?</div>\s*</div>', html, re.S)
+    assert loader, '未找到加载页骨架'
+    assert 'site-loader-bg' in loader.group(0)
+    assert 'site-loader-bar' not in html
+
+    css = (root / 'static/css/base.css').read_text(encoding='utf-8')
+    assert '.site-loader-bar' not in css
+    assert 'loaderBar' not in css
+
+
 def test_custom_select_dropdown_is_portaled():
     """下拉框挂载到 body，避免被卡片 / 弹窗裁剪。"""
     root = Path(__file__).resolve().parents[2]
@@ -54,6 +83,34 @@ def test_custom_select_dropdown_is_portaled():
     js = (root / 'static/js/core/base.js').read_text(encoding='utf-8')
     assert '.custom-select-dropdown.is-portaled' in css
     assert 'document.body.appendChild(dropdown)' in js
+
+
+def test_nav_dropdown_has_hover_bridge():
+    """导航项下方要有透明悬停桥，鼠标经过间隙时下拉不收起。"""
+    root = Path(__file__).resolve().parents[2]
+    css = (root / 'static/css/base.css').read_text(encoding='utf-8')
+    assert re.search(r'\.desktop-nav-item::after\s*\{[^}]*top:\s*100%', css, re.S)
+    assert re.search(r'\.desktop-nav-dropdown::before\s*\{[^}]*top:\s*-12px', css, re.S)
+
+
+def test_server_status_bars_are_single_hue():
+    """服务器状态进度条只允许单色 / 单色渐变，不允许绿→蓝这类多色渐变。"""
+    root = Path(__file__).resolve().parents[2]
+    html = (root / 'static/templates/site/server_status.html').read_text(encoding='utf-8')
+
+    def hue(hex_color):
+        r, g, b = (int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5))
+        return colorsys.rgb_to_hsv(r, g, b)[0] * 360
+
+    for bar in ('cpu-bar', 'mem-bar'):
+        match = re.search(r'id="%s"[^>]*background:\s*([^;"]+)' % bar, html)
+        assert match, '未找到 %s 的填充色' % bar
+        stops = re.findall(r'#[0-9a-fA-F]{6}', match.group(1))
+        assert stops, '%s 未使用明确的色标' % bar
+        hues = [hue(s) for s in stops]
+        span = max(hues) - min(hues)
+        span = min(span, 360 - span)
+        assert span < 30, '%s 仍是多色渐变（色相跨度 %.0f°）' % (bar, span)
 
 
 def test_settings_page_uses_shared_layout():

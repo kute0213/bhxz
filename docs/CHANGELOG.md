@@ -6,7 +6,7 @@
 
 ### 新增
 
-* **首次加载开场动画**（`static/templates/base.html`、`static/css/base.css`、`static/js/core/soft-nav.js`）：首次访问（本地无缓存记录）或首次登录时展示斜切双面板加载页，`window.load` 后向两侧展开并淡出；24 小时内再次访问不重复展示，`prefers-reduced-motion` 下自动简化。
+* **统一加载页 + 无刷新切页骨架**（`static/templates/base.html`、`static/css/base.css`、`static/js/core/soft-nav.js`）：每次整页加载在 HTML 解析阶段就展示加载页（站点背景 + 斜切双面板 + 站点标识），真实等待 `window.load` 与 `document.fonts.ready`（最短 350ms、15 秒兜底）后向两侧展开淡出；不再依赖 localStorage 判断「首次访问」，也不再显示任何进度条。
 * **无刷新切页**（`static/js/core/soft-nav.js`、`static/templates/base.html`）：拦截站内链接，`fetch` 新页面后只替换 `#page-content`、`#page-styles`、`#page-modals`、`#page-captcha`、`#page-extra-scripts`，同步标题 / 描述 / canonical / 导航激活态，并重新执行页面脚本；异常自动回退原生跳转，管理后台、SSE、直播、下载与退出登录仍走整页加载以保证稳定性。
 * **下拉框挂载到 body**（`static/js/core/base.js`、`static/css/base.css`）：`.custom-select` 展开时移到 `body` 并使用 `fixed` 定位，随滚动 / 缩放重新定位，彻底修复卡片与弹窗内下拉被裁剪的问题。
 * **音频上传支持 MP4**（`config.py`、`services/music/upload/`、`static/templates/music/upload.html`）：大喇叭音频允许上传 `.mp4`，ffmpeg 通过 `-map 0:a` 自动提取音轨并转码为 HLS 与唱片 MP3，原始视频文件在转码完成后删除。
@@ -14,18 +14,20 @@
 ### 界面
 
 * **导航栏动画精简**（`static/css/base.css`）：去掉回弹曲线、悬停位移、下拉缩放、渐变激活条与文字发光，统一为颜色 / 背景 160ms 过渡。
-* **进度条扁平化**（`static/css/base.css`）：移除进度条的渐变、外发光、扫光与不确定态渐变，统一为纯色填充。
+* **导航下拉悬停桥**（`static/css/base.css`）：在 `.desktop-nav-item::after` 与 `.desktop-nav-dropdown::before` 增加透明悬停区域，鼠标从导航栏斜向移动到下拉面板、经过中间 8px 间隙时下拉不会提前收起。
+* **进度条彻底单色化**（`static/css/base.css`、`static/templates/site/server_status.html`）：移除进度条的渐变、外发光、扫光与不确定态渐变，统一为纯色或同色系单色渐变；服务器状态页 CPU 条改为蓝色系、内存条改为紫色系，不再使用绿→蓝、绿→紫这类多色渐变。
 * **管理后台与浅色页面配色修正**（`static/css/base.css`）：补全 `bg-forest-*` 深色工具类到白色磨砂玻璃的映射，统一表格悬停、输入框、徽章与日志面板背景，消除浅色页面上的突兀深色块。
 
 ### 修复
 
+* **点击搜索框没有反应**（`static/js/core/soft-nav.js`）：`search.js` 通过 `#page-scripts` 加载，旧实现按 `src` 判断「已加载就跳过」，软导航后新页面的搜索框始终没有绑定展开 / 输入事件。现在 `#page-scripts` 与 `#page-extra-scripts` 中的页面组件在每次切页后都重新执行，仅跳过 `data-page-global="1"` 的基础设施脚本；组件注册的文档级监听由页面生命周期管理器在下次切页时清理。
 * **切页后旧页面定时器 / 异步请求报错**（`static/js/core/page-lifecycle.js`、`static/js/core/soft-nav.js`、`static/templates/base.html`）：
   * 新增页面生命周期管理器：自动跟踪页面脚本创建的 `setTimeout / setInterval / requestAnimationFrame`、事件监听、`IntersectionObserver / MutationObserver / ResizeObserver`、`EventSource / WebSocket / Worker`、麦克风流与 `AudioContext`，切页前统一清理；旧页面回调按代次失效。
   * 包装 `fetch` 与 `Response.json/text`：切页后旧请求的 `.then / .catch` 不再执行，避免去操作已移除的 DOM。
   * 切页后 2 秒过渡窗口内拦截旧页面产生的 null 属性错误与 `AbortError`，作为兜底。
   * 修复 `EventSource` 静态常量在严格模式下赋值导致的初始化异常，生命周期管理器现在能可靠生效。
 * **所有页面支持无刷新切页**（`static/js/core/soft-nav.js`、`core/middleware.py`）：管理后台、直播、日志 SSE 等页面不再整页加载，旧页面的监听器、轮询与长连接由生命周期管理器统一释放；`Permissions-Policy` 全站放行本域麦克风，软导航进入直播录音页也能正常取用麦克风。
-* **无刷新切页后指南正文不显示**（`static/js/core/soft-nav.js`）：`importNode` / `innerHTML` 插入的 `<script>` 是惰性的，但加载器只按 `src` 判断是否已存在，导致 `marked` / `DOMPurify` 等被误判为已加载而未真正执行，正文渲染报 `marked is not defined`。现在为惰性脚本标记 `data-softnav-inert`，只复用真正执行过的脚本，再按顺序重新加载依赖后执行页面脚本。
+* **无刷新切页后指南正文不显示**（`static/js/core/soft-nav.js`）：`importNode` / `innerHTML` 插入的 `<script>` 是惰性的，旧实现又只按 `src` 判断是否已存在，导致 `marked` / `DOMPurify` 等被误判为已加载而未真正执行，正文渲染报 `marked is not defined`。现在外部脚本一律重新创建并执行，按顺序加载依赖后再执行页面脚本。
 
 * **操作后页面元素不自动刷新**（`static/js/core/base.js` 及各页面模板）：
   * 新增统一的 `window.registerPageRefresh(fn)` / `window.refreshPageData()` 机制，通用 `admin-action` 处理器在操作成功后自动调用页面注册的刷新函数。

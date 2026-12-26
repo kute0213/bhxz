@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"{% if login_welcome_username %} data-force-loader="1"{% endif %}>
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -66,29 +66,26 @@
     <!-- 入场动画见 base.css：纯 CSS animation，不依赖 JS，避免白屏 -->
     <noscript><style>.page-content{opacity:1!important;transform:none!important}.site-loader{display:none!important}</style></noscript>
     <script data-page-global="1">
-    // 首次访问（资源未缓存）或首次登录时展示开场加载动画；
-    // 通过 localStorage 记录时间，24 小时内不再重复展示。
+    // 加载页在 HTML 解析阶段就已经显示；真实等待 window.load 与字体就绪后由 soft-nav.js 收起。
+    // 这里提供全局收起函数与 15 秒兜底，避免极端情况下脚本异常导致页面被永久遮挡。
     (function () {
-        try {
-            if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-            var force = document.documentElement.getAttribute('data-force-loader') === '1';
-            var key = 'bhxz_loader_at';
-            var last = parseInt(localStorage.getItem(key) || '0', 10) || 0;
-            var stale = !last || (Date.now() - last > 24 * 3600 * 1000);
-            if (!force && !stale) return;
-            document.documentElement.classList.add('loader-pending');
-            // 兜底：脚本异常时也要让页面露出来
+        var finished = false;
+        window.hideSiteLoader = function () {
+            if (finished) return;
+            finished = true;
+            var root = document.documentElement;
+            var el = document.getElementById('site-loader');
+            root.classList.add('loader-done');
             setTimeout(function () {
-                document.documentElement.classList.add('loader-done');
-                setTimeout(function () {
-                    document.documentElement.classList.remove('loader-pending', 'loader-done');
-                }, 900);
-            }, 7000);
-        } catch (e) {}
+                if (el && el.parentNode) el.parentNode.removeChild(el);
+                root.classList.remove('loader-done');
+            }, 760);
+        };
+        setTimeout(window.hideSiteLoader, 15000);
     })();
     </script>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/tailwind.css', v='6') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='62') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css', v='64') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script data-page-global="1">
     // 全站 AJAX CSRF 防护：自动为所有 fetch/XHR 请求添加 X-CSRF-Token 请求头
@@ -137,15 +134,18 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <!-- 首次访问 / 首次登录开场动画 -->
+    <!-- 全站加载页：真实等待资源，带站点背景，无进度条 -->
     <div id="site-loader" class="site-loader" role="status" aria-live="polite">
+        {% if background_images %}
+        <div class="site-loader-bg" style="background-image:url('{{ url_for('backgrounds.serve_site_background') }}')"></div>
+        {% endif %}
+        <div class="site-loader-scrim"></div>
         <div class="site-loader-panel left"></div>
         <div class="site-loader-panel right"></div>
         <div class="site-loader-core">
             <div class="site-loader-mark"><img src="{{ url_for('main.favicon') }}" alt=""></div>
             <div class="site-loader-title">{{ copyright_site_name }}</div>
-            <div class="site-loader-bar"><span></span></div>
-            <div class="site-loader-tip">正在加载站点资源…</div>
+            <div class="site-loader-tip">正在加载…</div>
         </div>
     </div>
     <!-- 无刷新切页顶部细进度条 -->
@@ -564,7 +564,7 @@
     <div id="page-extra-scripts">{% block extra_script %}{% endblock %}</div>
 
     {# 无刷新切页：仅替换内容容器与页面脚本，导航与全局组件保持不重建 #}
-    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='3') }}" data-page-global="1"></script>
+    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='4') }}" data-page-global="1"></script>
 
     {# 工信部备案 & 公安备案 & 版权（非首页的独立页脚，首页已内嵌） #}
     {% block beian_footer %}

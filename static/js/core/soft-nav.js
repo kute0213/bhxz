@@ -8,8 +8,6 @@
 
     /* ---------------- 开场加载动画 ---------------- */
     function initSiteLoader() {
-        var root = document.documentElement;
-        if (!root.classList.contains('loader-pending')) return;
         var el = document.getElementById('site-loader');
         if (!el) return;
 
@@ -19,24 +17,26 @@
         function finish() {
             if (finished) return;
             finished = true;
-            root.classList.add('loader-done');
-            try { localStorage.setItem('bhxz_loader_at', String(Date.now())); } catch (e) {}
-            setTimeout(function () {
-                root.classList.remove('loader-pending', 'loader-done');
-                if (el && el.parentNode) el.parentNode.removeChild(el);
-            }, 820);
+            if (typeof window.hideSiteLoader === 'function') {
+                window.hideSiteLoader();
+            } else {
+                el.parentNode && el.parentNode.removeChild(el);
+            }
         }
 
         function schedule() {
-            setTimeout(finish, Math.max(0, 600 - (Date.now() - started)));
+            setTimeout(finish, Math.max(0, 350 - (Date.now() - started)));
         }
 
-        if (document.readyState === 'complete') {
-            schedule();
-        } else {
-            window.addEventListener('load', schedule, { once: true });
-        }
-        setTimeout(finish, 7000);
+        var loadDone = document.readyState === 'complete'
+            ? Promise.resolve()
+            : new Promise(function (resolve) {
+                window.addEventListener('load', resolve, { once: true });
+            });
+        var fontsDone = (document.fonts && document.fonts.ready) ? document.fonts.ready : Promise.resolve();
+
+        Promise.all([loadDone, fontsDone]).then(schedule);
+        setTimeout(finish, 15000);
     }
 
     /* ---------------- 工具 ---------------- */
@@ -106,14 +106,16 @@
         return Promise.all(tasks);
     }
 
+    // 基础设施脚本只加载一次；页面组件每次切页都重新执行，
+    // 因为 search.js 等组件需要在新的 DOM 上重新绑定事件。
+    var GLOBAL_ASSET = /\/js\/(?:core\/(?:base|page-lifecycle|soft-nav)\.js|pages\/main\.js)(?:\?|$)/;
+
+    function isGlobalAsset(src) {
+        return GLOBAL_ASSET.test(src);
+    }
+
     function loadScript(src) {
         return new Promise(function (resolve) {
-            // 只认真正执行过的脚本：无刷新切页时 importNode 进来的 script 是惰性的，
-            // 不能因为 DOM 里存在同 src 节点就跳过加载，否则 marked / DOMPurify 等会未定义。
-            var exists = Array.prototype.some.call(document.scripts, function (s) {
-                return s.src === src && !s.hasAttribute('data-softnav-inert');
-            });
-            if (exists) return resolve();
             var el = document.createElement('script');
             el.src = src;
             el.async = false;
@@ -127,7 +129,8 @@
     function loadPageComponents(doc) {
         var tasks = [];
         doc.querySelectorAll('#page-scripts script[src]').forEach(function (s) {
-            tasks.push(new URL(s.getAttribute('src'), location.href).href);
+            var src = new URL(s.getAttribute('src'), location.href).href;
+            if (!isGlobalAsset(src)) tasks.push(src);
         });
         return tasks.reduce(function (p, src) {
             return p.then(function () { return loadScript(src); });
@@ -168,7 +171,9 @@
             var node = nodes[i];
             var src = node.getAttribute('src');
             if (src) {
-                return loadScript(new URL(src, location.href).href).then(function () { return step(i + 1); });
+                var abs = new URL(src, location.href).href;
+                if (isGlobalAsset(abs)) return step(i + 1);
+                return loadScript(abs).then(function () { return step(i + 1); });
             }
             var code = node.textContent;
             if (code && code.trim()) {
@@ -262,24 +267,14 @@
         if (!newMain || !curMain) return false;
         var imported = document.importNode(newMain, true);
         curMain.replaceWith(imported);
-        markInertScripts(imported);
 
         ['page-styles', 'page-modals', 'page-captcha'].forEach(function (id) {
             var next = doc.getElementById(id);
             var cur = document.getElementById(id);
             if (!next || !cur) return;
             cur.innerHTML = next.innerHTML;
-            markInertScripts(cur);
         });
         return true;
-    }
-
-    // importNode / innerHTML 插入的 script 不会执行，标记后由 executeScripts 重新加载执行
-    function markInertScripts(root) {
-        if (!root || !root.querySelectorAll) return;
-        root.querySelectorAll('script').forEach(function (s) {
-            s.setAttribute('data-softnav-inert', '1');
-        });
     }
 
     function navigate(url, push, hash) {
