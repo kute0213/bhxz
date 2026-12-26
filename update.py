@@ -16,8 +16,14 @@
     官方直连），统一用 `{repo}` / `{branch}` 占位符拼接，杜绝路径拼错。
   - **始终下载最新版本**：直接下载分支归档，不再查询 commit SHA；
     请求携带 `Cache-Control: no-cache`，尽量避免镜像 / CDN 返回缓存旧包。
-  - **失败不降级回退**：只用测速最快的镜像下载一次，不切换其它镜像、不回退其它分支；
-    任何一步失败都「完全重新执行」整轮流程（重新测速 + 重新下载），最多 3 轮。
+  - **失败不降级回退**：只用测速最快的合法镜像下载一次，不切换其它镜像、
+    不回退其它分支；任何一步失败都「完全重新执行」整轮流程（重新测速 + 重新下载），
+    默认**无限重试**并带退避等待，直到成功或手动 Ctrl+C 中止。
+  - **依赖安装支持 uv**：优先 `uv pip install --python <当前解释器>`，
+    其次 `python -m pip`，最后 `ensurepip` 自举，兼容 `uv run python update.py`
+    以及虚拟环境里没有 pip 的精简 Python。
+  - **镜像注册表可扩展**：`DIRECT_PROVIDERS` / `_PREFIX_PROXIES` / `_HOST_MIRRORS`
+    三类入口统一展开成「带 `{repo}` / `{branch}` 的模板」，新增镜像只加一行。
   - **无需确认**：启动即开始，不做任何交互式询问。
 
 用法:
@@ -54,10 +60,13 @@ PRINT_LOGS = True
 # 测速：单个镜像探测超时 & 整个测速阶段总预算（秒）
 MIRROR_TIMEOUT = 2.0
 SPEEDTEST_BUDGET = 2.0
-# 所有镜像测速结果都是 0 时的重新测速轮数（含首轮，共 SPEEDTEST_ATTEMPTS 轮）
+# 所有镜像测速结果不可用时，单轮测速内部的重测轮数（外层主流程本身是无限重试）
 SPEEDTEST_ATTEMPTS = 3
-# 下载失败时「完全重新执行」整轮更新（重新测速 + 重新下载）的最大轮数
-UPDATE_ATTEMPTS = 3
+# 主流程重试轮数：None 表示无限重试（默认），仅在测试 / 特殊场景下传入有限值
+UPDATE_ATTEMPTS = None
+# 每轮失败后的退避等待（秒）：按轮次线性递增，封顶 RETRY_BACKOFF_MAX
+RETRY_BACKOFF_BASE = 2.0
+RETRY_BACKOFF_MAX = 15.0
 # 探测时读取的字节数（用于计算下载速度，避免拉取整个压缩包）
 PROBE_BYTES = 128 * 1024
 # 正式下载时的单次 socket 超时（大文件较宽松）
@@ -99,10 +108,20 @@ PROTECTED_PATHS = {
 # 任意层级都不删除的目录 / 文件名
 PROTECTED_NAMES = {'__pycache__', '.pytest_cache', 'node_modules', '.DS_Store', 'Thumbs.db'}
 
-# ── 镜像源（URL 模板） ────────────────────────────────────────────────
-# 官方归档地址：github.com 会 302 到 codeload.github.com
+# ── 镜像源注册表 ──────────────────────────────────────────────────────
+# 统一用 `{repo}` / `{branch}` 占位符描述归档路径，三种接入方式：
+#   1) 官方直连：完整 URL 模板；
+#   2) 前缀代理：`<代理前缀> + 官方归档 URL`；
+#   3) 主机替换：把 github.com 换成镜像域名。
+# 新增镜像只需往对应列表追加一行，build_mirrors() 会自动展开成探测任务。
 _GH_ARCHIVE = 'https://github.com/{repo}/archive/refs/heads/{branch}.zip'
 _GH_CODELOAD = 'https://codeload.github.com/{repo}/zip/refs/heads/{branch}'
+
+# 官方 / 直连型：直接给出完整模板
+DIRECT_PROVIDERS = [
+    ('GitHub 官方', _GH_ARCHIVE),
+    ('GitHub codeload', _GH_CODELOAD),
+]
 
 # 前缀型代理：在其后拼接完整 GitHub 归档地址
 _PREFIX_PROXIES = [
@@ -126,30 +145,50 @@ _PREFIX_PROXIES = [
     'https://gh-proxy.ygxz.in/',
     'https://gh.xxooo.cf/',
     'https://ghproxy.cfd/',
+    'https://ghfile.geekertao.top/',
+    'https://cf.ghproxy.cc/',
+    'https://gh.6yit.com/',
+    'https://gh-proxy.1024520.xyz/',
+    'https://ghp.ci/',
+    'https://gh-proxy.kkgithub.com/',
+    'https://gh.xxooo.eu.org/',
+    'https://gh-proxy.cf/',
+    'https://cors.isteed.cc/',
+    'https://gh.sixyin.com/',
+    'https://ghproxy.googlegnu.com/',
+    'https://gh.301l.com/',
+    'https://ghproxy.crazypeace.net/',
 ]
 
 # 主机替换型镜像：直接替换 github.com 主机
 _HOST_MIRRORS = [
     'https://kkgithub.com/',
     'https://hub.nuaa.cf/',
+    'https://hub.fastgit.xyz/',
+    'https://ghproxy.189862.xyz/',
 ]
 
 
 def build_mirrors():
-    """构造镜像列表 [(显示名, URL 模板), ...]。
+    """展开镜像注册表，返回 [(显示名, URL 模板), ...]。
 
-    模板统一使用 `{repo}` / `{branch}` 占位符，路径拼接规则：
-      - 官方直连：`https://github.com/<repo>/archive/refs/heads/<branch>.zip`
-      - 前缀代理：`<代理前缀>https://github.com/<repo>/archive/refs/heads/<branch>.zip`
-      - 主机替换：`https://<镜像域名>/<repo>/archive/refs/heads/<branch>.zip`
+    三种接入方式最终都归一为「带 `{repo}` / `{branch}` 占位符的完整模板」，
+    下游探测与下载只依赖模板，无需关心镜像来源，扩展新镜像无需改任何逻辑。
     """
-    mirrors = [('GitHub 官方', _GH_ARCHIVE), ('GitHub codeload', _GH_CODELOAD)]
+    mirrors = list(DIRECT_PROVIDERS)
+    seen = {template for _, template in mirrors}
     for prefix in _PREFIX_PROXIES:
-        name = prefix.rstrip('/').replace('https://', '')
-        mirrors.append((name, prefix + _GH_ARCHIVE))
+        template = prefix + _GH_ARCHIVE
+        if template in seen:
+            continue
+        seen.add(template)
+        mirrors.append((prefix.rstrip('/').replace('https://', ''), template))
     for host in _HOST_MIRRORS:
-        name = host.rstrip('/').replace('https://', '')
-        mirrors.append((name, host + '{repo}/archive/refs/heads/{branch}.zip'))
+        template = host + '{repo}/archive/refs/heads/{branch}.zip'
+        if template in seen:
+            continue
+        seen.add(template)
+        mirrors.append((host.rstrip('/').replace('https://', ''), template))
     return mirrors
 
 
@@ -325,41 +364,62 @@ def speedtest(branch):
     available = [r for r in results if r]
     # 能返回合法 ZIP 的优先，其次按速度降序
     available.sort(key=lambda r: (r['is_zip'], r['speed']), reverse=True)
-    log(f'测速完成，用时 {used:.2f} 秒，可用镜像 {len(available)} 个', GREEN if available else RED)
+    zip_count = sum(1 for r in available if r['is_zip'])
+    log(f'测速完成，用时 {used:.2f} 秒，有响应 {len(available)} 个，'
+        f'合法 ZIP {zip_count} 个', GREEN if zip_count else RED)
     return available
 
 
-def speedtest_with_retry(branch, attempts=SPEEDTEST_ATTEMPTS):
-    """测速；若所有镜像的速度都是 0（或没有可用镜像）就重新测速。
+def _usable(results):
+    """筛出「探测到合法 ZIP 且速度 > 0」的镜像，按速度降序返回。
 
-    网络抖动、镜像临时限速时常出现「连接成功但速度为 0」，直接拿这种结果去
-    下载会挑不出可用镜像。这里最多重试 ``attempts`` 轮，仍为 0 时返回最后一轮
-    结果，由调用方决定是否失败退出。
+    镜像返回 HTML 错误页时 ``is_zip`` 为 False，直接拿去下载必然失败
+    （日志里的「返回内容非 ZIP」），所以这里在候选阶段就剔除。
+    """
+    usable = [r for r in results if r and r.get('is_zip') and r.get('speed', 0) > 0]
+    usable.sort(key=lambda r: r['speed'], reverse=True)
+    return usable
+
+
+def speedtest_with_retry(branch, attempts=SPEEDTEST_ATTEMPTS):
+    """测速；没有「速度 > 0 且返回合法 ZIP」的镜像时自动重新测速。
+
+    网络抖动、镜像临时限速时常出现「连接成功但速度为 0」，或者镜像返回 HTML
+    错误页。这里最多重试 ``attempts`` 轮，仍无可用镜像时返回空列表，由主流程
+    重新执行整轮更新（无限重试）。
     """
     attempts = max(1, int(attempts))
-    ranked = []
     for round_no in range(1, attempts + 1):
-        ranked = speedtest(branch)
-        if any(r['speed'] > 0 for r in ranked):
-            return ranked
+        usable = _usable(speedtest(branch))
+        if usable:
+            return usable
         if round_no < attempts:
-            log(f'所有镜像测速速度均为 0，正在重新测速'
+            log('没有速度大于 0 且返回合法 ZIP 的镜像，正在重新测速'
                 f'（第 {round_no + 1}/{attempts} 轮）...', YELLOW)
-    if ranked:
-        log('重新测速后速度仍为 0，将按现有结果继续尝试下载', YELLOW)
-    return ranked
+    log('本轮未探测到可用镜像（速度均为 0 或返回非 ZIP）', YELLOW)
+    return []
 
 
-# ── 下载与解压 ────────────────────────────────────────────────────────
+# ── 进度显示（下载 / 解压共用） ────────────────────────────────────────
+def _fmt_size(n):
+    """把字节数格式化为易读单位（B / KB / MB / GB）。"""
+    n = float(n)
+    for unit in ('B', 'KB', 'MB', 'GB'):
+        if n < 1024 or unit == 'GB':
+            return f'{n:.0f}{unit}' if unit == 'B' else f'{n:.1f}{unit}'
+        n /= 1024
+    return f'{n:.1f}GB'
+
+
 def _print_progress(got, total, speed):
     if _QUIET:
         return
     done = int(got * 20 / total) if total > 0 else 0
     bar = BAR_FILLED * done + BAR_EMPTY * (20 - done)
     if total > 0:
-        text = f'  {bar} {got * 100 // total:3d}%  {got // 1024}KB/{total // 1024}KB  {speed / 1024:.0f}KB/s'
+        text = f'  {bar} {got * 100 // total:3d}%  {_fmt_size(got)}/{_fmt_size(total)}  {_fmt_size(speed)}/s'
     else:
-        text = f'  {bar}  {got // 1024}KB  {speed / 1024:.0f}KB/s'
+        text = f'  {bar}  {_fmt_size(got)}  {_fmt_size(speed)}/s'
     try:
         sys.stdout.write('\r' + text)
         sys.stdout.flush()
@@ -367,6 +427,7 @@ def _print_progress(got, total, speed):
         pass
 
 
+# ── 下载与校验 ────────────────────────────────────────────────────────
 def download_zip(url, dest):
     """下载 ZIP 并做基础校验，返回 (success, error_msg)。"""
     try:
@@ -423,6 +484,7 @@ def download_zip(url, dest):
     return True, ''
 
 
+# ── 文件同步（合并覆盖 + 清理已删除） ────────────────────────────────
 def _find_source_dir(extract_dir):
     """定位解压后的项目根目录（兼容有无外层 `bhxz-<branch>/` 两种结构）。"""
     for entry in os.listdir(extract_dir):
@@ -551,26 +613,73 @@ def apply_update(src_dir):
     return removed
 
 
-# ── 依赖安装 ──────────────────────────────────────────────────────────
-def install_requirements():
-    """安装 / 更新 Python 依赖。"""
-    if not os.path.isfile(REQUIREMENTS_FILE):
-        return
-    log('正在检查 Python 依赖...', CYAN)
+# ── 依赖安装（uv → pip → ensurepip） ──────────────────────────────────
+def _find_uv():
+    """定位 uv 可执行文件；找不到返回 None。
+
+    `uv run python update.py` 时 uv 通常已在 PATH 里；某些面板只把 uv 放在
+    用户目录或虚拟环境 Scripts 目录，这里一并兜底查找。
+    """
+    found = shutil.which('uv')
+    if found:
+        return found
+
+    bin_dir = os.path.dirname(sys.executable)
+    candidates = [
+        os.path.join(bin_dir, 'uv.exe' if os.name == 'nt' else 'uv'),
+        os.path.join(os.path.dirname(bin_dir), 'bin', 'uv'),
+        os.path.expanduser(os.path.join('~', '.local', 'bin', 'uv.exe' if os.name == 'nt' else 'uv')),
+        os.path.expanduser(os.path.join('~', '.cargo', 'bin', 'uv.exe' if os.name == 'nt' else 'uv')),
+    ]
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    return None
+
+
+def _run_quiet(cmd):
+    """静默执行命令，返回退出码（异常返回 -1）。"""
     devnull = subprocess.DEVNULL if _QUIET else None
     try:
-        code = subprocess.call(
-            [sys.executable, '-m', 'pip', 'install', '-r', REQUIREMENTS_FILE, '--quiet'],
-            cwd=PROJECT_ROOT,
-            stdout=devnull,
-            stderr=devnull,
-        )
+        return subprocess.call(cmd, cwd=PROJECT_ROOT, stdout=devnull, stderr=devnull)
     except Exception:
-        code = -1
-    if code == 0:
+        return -1
+
+
+def install_requirements():
+    """安装 / 更新 Python 依赖，返回是否成功。
+
+    依次尝试：uv（兼容 `uv run` 与纯 venv）→ `python -m pip` →
+    `ensurepip` 自举后再用 pip。这样即使虚拟环境里没有 pip（Windows 精简
+    venv 常见）也能装上依赖，不再只是打印一条「警告」了事。
+    """
+    if not os.path.isfile(REQUIREMENTS_FILE):
+        return True
+    log('正在检查 Python 依赖...', CYAN)
+
+    uv = _find_uv()
+    if uv:
+        # --python 指向当前解释器，确保装进运行本脚本的同一个环境
+        if _run_quiet([uv, 'pip', 'install', '--python', sys.executable,
+                       '-r', REQUIREMENTS_FILE, '-q']) == 0:
+            log('依赖已通过 uv 同步完成', GREEN)
+            return True
+        log('uv 安装依赖失败，改用 pip 重试', YELLOW)
+
+    if _run_quiet([sys.executable, '-m', 'pip', 'install',
+                   '-r', REQUIREMENTS_FILE, '--quiet']) == 0:
         log('依赖检查完成', GREEN)
-    else:
-        log('依赖安装存在警告（通常不影响运行）', YELLOW)
+        return True
+
+    log('当前环境缺少 pip，尝试用 ensurepip 自举', YELLOW)
+    if _run_quiet([sys.executable, '-m', 'ensurepip', '--upgrade']) == 0:
+        if _run_quiet([sys.executable, '-m', 'pip', 'install',
+                       '-r', REQUIREMENTS_FILE, '--quiet']) == 0:
+            log('依赖检查完成', GREEN)
+            return True
+
+    log('依赖安装失败：请安装 uv（推荐）或修复 pip 后重新运行', RED)
+    return False
 
 
 # ── 主流程 ────────────────────────────────────────────────────────────
@@ -594,12 +703,13 @@ def update_via_download(ranked, branch):
     不做任何失败回退：只尝试一次首选镜像，失败即返回 False，
     由主流程「完全重新执行」（重新测速 + 重新下载）。
     """
-    if not ranked:
-        log('无可用镜像源，更新终止', RED)
+    usable = _usable(ranked)
+    if not usable:
+        log('无可用镜像源（速度均为 0 或返回非 ZIP），本轮放弃', RED)
         return False
 
-    item = ranked[0]
-    log(f'使用镜像: {item["name"]} ({item["speed"] / 1024:.0f}KB/s)', GREEN)
+    item = usable[0]
+    log(f'使用镜像: {item["name"]} ({_fmt_size(item["speed"])}/s)', GREEN)
 
     tmp_dir = tempfile.mkdtemp(prefix='bhxz_update_')
     zip_path = os.path.join(tmp_dir, 'update.zip')
@@ -631,7 +741,18 @@ def update_via_download(ranked, branch):
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def main():
+def _wait(seconds):
+    """退避等待（独立成函数，便于测试时替换为不等待）。"""
+    if seconds > 0:
+        time.sleep(seconds)
+
+
+def main(max_rounds=None):
+    """更新主流程。
+
+    ``max_rounds`` 为 None（默认，取 UPDATE_ATTEMPTS）时无限重试；
+    传入整数则最多执行该轮数，便于测试与特殊场景。
+    """
     _out()
     log('╔══════════════════════════════════════════════╗', CYAN)
     log('║     滨海小镇 - 一键更新（纯下载覆盖）         ║', CYAN)
@@ -641,37 +762,48 @@ def main():
     _out()
 
     branch = parse_args(sys.argv[1:])
+    if max_rounds is None:
+        max_rounds = UPDATE_ATTEMPTS
+    if max_rounds is None:
+        log('失败将无限重试，按 Ctrl+C 可随时中止', CYAN)
 
     # 失败不回退到其它镜像 / 分支：任何一步失败都「完全重新执行」整轮流程，
-    # 即重新测速（镜像排名可能变化）后再次下载，最多 UPDATE_ATTEMPTS 轮。
-    for attempt in range(1, UPDATE_ATTEMPTS + 1):
-        if attempt > 1:
-            _out()
-            log(f'第 {attempt - 1} 次执行失败，正在完全重新执行'
-                f'（第 {attempt}/{UPDATE_ATTEMPTS} 轮）...', YELLOW)
+    # 即重新测速（镜像排名可能变化）后再次下载，直到成功。
+    attempt = 0
+    while True:
+        attempt += 1
+        if max_rounds is not None and attempt > max_rounds:
+            log(f'已完整执行 {max_rounds} 轮仍失败，请检查网络后重试', RED)
+            return False
 
-        # 1. 多线程同时测速（速度全为 0 时自动重新测速）
+        if attempt > 1:
+            delay = min(RETRY_BACKOFF_MAX, RETRY_BACKOFF_BASE * (attempt - 1))
+            _out()
+            log(f'第 {attempt - 1} 次执行失败，{delay:.0f} 秒后完全重新执行'
+                f'（第 {attempt} 轮，Ctrl+C 可中止）...', YELLOW)
+            _wait(delay)
+
+        # 1. 多线程同时测速（无可用镜像时自动重新测速）
         ranked = speedtest_with_retry(branch)
         if not ranked:
-            log('无法连接到任何镜像源', RED)
+            log('本轮未探测到可用镜像', RED)
             continue
 
         # 2. 下载并覆盖
         if update_via_download(ranked, branch):
             break
-        log('本次下载失败', YELLOW)
-    else:
-        log(f'已完整执行 {UPDATE_ATTEMPTS} 轮仍失败，请检查网络后重试', RED)
-        return False
+        log('本轮下载失败', YELLOW)
 
-    # 3. 安装依赖
+    # 3. 安装依赖（uv 优先）
     _out()
-    install_requirements()
+    deps_ok = install_requirements()
 
     _out()
     log('╔══════════════════════════════════════════════╗', GREEN)
     log('║     更新完成！                               ║', GREEN)
     log('╚══════════════════════════════════════════════╝', GREEN)
+    if not deps_ok:
+        log('注意：依赖未安装成功，请安装 uv 或修复 pip 后重启', RED)
     log('提示: 请手动重启服务器使新代码生效', YELLOW)
     _out()
     return True

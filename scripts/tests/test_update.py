@@ -67,14 +67,14 @@ def test_update_always_downloads_latest_branch():
 
 
 def test_speedtest_retries_when_all_speeds_zero():
-    """所有镜像速度都是 0 时必须重新测速，拿到非 0 后立即停止重试。"""
+    """速度都是 0（或返回非 ZIP）时必须重新测速，拿到可用镜像后立即停止重试。"""
     code = (
         "import update\n"
         "calls = []\n"
         "def fake(branch):\n"
         "    calls.append(branch)\n"
         "    speed = 0.0 if len(calls) < 3 else 51200.0\n"
-        "    return [{'name': 'a', 'speed': speed}]\n"
+        "    return [{'name': 'a', 'speed': speed, 'is_zip': speed > 0}]\n"
         "update.speedtest = fake\n"
         "ranked = update.speedtest_with_retry('main', attempts=5)\n"
         "assert len(calls) == 3, calls\n"
@@ -85,17 +85,32 @@ def test_speedtest_retries_when_all_speeds_zero():
 
 
 def test_speedtest_gives_up_after_max_attempts():
-    """速度一直是 0 时按上限轮数重试后返回最后一轮结果，不无限重试。"""
+    """一直无可用镜像时按上限轮数重测后返回空列表（交给主流程无限重试）。"""
     code = (
         "import update\n"
         "calls = []\n"
         "def fake(branch):\n"
         "    calls.append(branch)\n"
-        "    return [{'name': 'a', 'speed': 0.0}]\n"
+        "    return [{'name': 'a', 'speed': 0.0, 'is_zip': False}]\n"
         "update.speedtest = fake\n"
         "ranked = update.speedtest_with_retry('main', attempts=3)\n"
         "assert len(calls) == 3, calls\n"
-        "assert ranked == [{'name': 'a', 'speed': 0.0}]\n"
+        "assert ranked == []\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_speedtest_filters_html_error_pages():
+    """返回 HTML 错误页（非 PK）的镜像不能被当成可用镜像。"""
+    code = (
+        "import update\n"
+        "results = [\n"
+        "    {'name': 'html', 'speed': 999999.0, 'is_zip': False},\n"
+        "    {'name': 'slow-zip', 'speed': 10.0, 'is_zip': True},\n"
+        "]\n"
+        "usable = update._usable(results)\n"
+        "assert [r['name'] for r in usable] == ['slow-zip'], usable\n"
     )
     proc = _run(code)
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
@@ -114,31 +129,33 @@ def test_parse_args_has_no_branch_fallback():
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
 
 
-def test_download_failure_restarts_whole_flow():
-    """下载失败不再换镜像续试，而是整轮重新执行（重新测速 + 重新下载）。"""
+def test_main_retries_forever_by_default():
+    """默认（UPDATE_ATTEMPTS=None）无限重试，直到下载成功。"""
     code = (
         "import update\n"
+        "assert update.UPDATE_ATTEMPTS is None\n"
         "calls = {'speed': 0, 'download': 0}\n"
         "def fake_speed(branch):\n"
         "    calls['speed'] += 1\n"
         "    return [{'name': 'a', 'template': 't', 'speed': 1024.0, 'is_zip': True}]\n"
         "def fake_dl(ranked, branch):\n"
         "    calls['download'] += 1\n"
-        "    return calls['download'] >= 2\n"
+        "    return calls['download'] >= 8\n"
         "update.speedtest_with_retry = fake_speed\n"
         "update.update_via_download = fake_dl\n"
-        "update.install_requirements = lambda: None\n"
+        "update.install_requirements = lambda: True\n"
         "update.log = lambda *a, **k: None\n"
         "update._out = lambda *a, **k: None\n"
+        "update._wait = lambda seconds: None\n"
         "assert update.main() is True\n"
-        "assert calls == {'speed': 2, 'download': 2}, calls\n"
+        "assert calls == {'speed': 8, 'download': 8}, calls\n"
     )
     proc = _run(code)
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
 
 
 def test_main_gives_up_after_max_rounds():
-    """每轮都失败时按 UPDATE_ATTEMPTS 轮后退出，不无限重来。"""
+    """显式传入 max_rounds 时按轮数退出，便于测试与特殊场景。"""
     code = (
         "import update\n"
         "calls = {'speed': 0}\n"
@@ -147,11 +164,75 @@ def test_main_gives_up_after_max_rounds():
         "    return [{'name': 'a', 'template': 't', 'speed': 1024.0, 'is_zip': True}]\n"
         "update.speedtest_with_retry = fake_speed\n"
         "update.update_via_download = lambda ranked, branch: False\n"
-        "update.install_requirements = lambda: None\n"
+        "update.install_requirements = lambda: True\n"
         "update.log = lambda *a, **k: None\n"
         "update._out = lambda *a, **k: None\n"
-        "assert update.main() is False\n"
-        "assert calls['speed'] == update.UPDATE_ATTEMPTS, calls\n"
+        "update._wait = lambda seconds: None\n"
+        "assert update.main(max_rounds=3) is False\n"
+        "assert calls['speed'] == 3, calls\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_mirror_registry_is_expandable_and_deduped():
+    """三类镜像入口统一展开成模板，且不产生重复模板。"""
+    code = (
+        "import update\n"
+        "assert update.DIRECT_PROVIDERS\n"
+        "assert update._PREFIX_PROXIES\n"
+        "assert update._HOST_MIRRORS\n"
+        "mirrors = update.build_mirrors()\n"
+        "assert len(mirrors) > 30, len(mirrors)\n"
+        "templates = [t for _, t in mirrors]\n"
+        "assert len(templates) == len(set(templates)), '存在重复镜像模板'\n"
+        "for _, tpl in mirrors:\n"
+        "    assert '{repo}' in tpl and '{branch}' in tpl, tpl\n"
+        "    assert update.build_url(tpl, 'main').startswith('http'), tpl\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_install_requirements_prefers_uv_then_pip():
+    """有 uv 时优先 uv，失败再退回 pip；都失败返回 False 而不是抛异常。"""
+    code = (
+        "import update\n"
+        "calls = []\n"
+        "update._find_uv = lambda: '/usr/bin/uv'\n"
+        "def fake_run(cmd):\n"
+        "    calls.append(cmd)\n"
+        "    return 0 if cmd[0] == '/usr/bin/uv' else -1\n"
+        "update._run_quiet = fake_run\n"
+        "import os, tempfile\n"
+        "req = os.path.join(tempfile.gettempdir(), 'bhxz_req_test.txt')\n"
+        "open(req, 'w').close()\n"
+        "update.REQUIREMENTS_FILE = req\n"
+        "assert update.install_requirements() is True\n"
+        "assert calls and calls[0][0] == '/usr/bin/uv', calls\n"
+        "assert '--python' in calls[0], calls\n"
+        "calls.clear()\n"
+        "update._find_uv = lambda: None\n"
+        "update._run_quiet = lambda cmd: (calls.append(cmd), 0)[1]\n"
+        "assert update.install_requirements() is True\n"
+        "assert calls[0][1:3] == ['-m', 'pip'], calls\n"
+        "calls.clear()\n"
+        "update._run_quiet = lambda cmd: (calls.append(cmd), -1)[1]\n"
+        "assert update.install_requirements() is False\n"
+        "assert any('ensurepip' in c for c in calls), calls\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_fmt_size_reads_naturally():
+    """下载进度单位：B / KB / MB 都要能读，且不再出现 0KB/0KB。"""
+    code = (
+        "import update\n"
+        "assert update._fmt_size(0) == '0B'\n"
+        "assert update._fmt_size(512) == '512B'\n"
+        "assert update._fmt_size(2048) == '2.0KB'\n"
+        "assert update._fmt_size(3 * 1024 * 1024) == '3.0MB'\n"
     )
     proc = _run(code)
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')

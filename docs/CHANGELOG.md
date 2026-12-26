@@ -13,8 +13,13 @@
 
 ### 变更
 
-* **简化一键更新脚本**（`update.py`）：不再查询 commit SHA，始终直接下载分支最新归档，少一次网络请求也不会因 SHA 查询失败而降级；探测与下载请求统一带 `Cache-Control: no-cache` / `Pragma: no-cache`，尽量避免镜像 / CDN 返回缓存旧包；测速时若所有镜像速度都是 0，会自动重新测速（最多 3 轮）后再决定是否继续。
-* **一键更新不再降级回退**（`update.py`）：删除 `main` → `master` 的分支回退与「逐个镜像 × 逐个分支」续试，只用测速最快的镜像下载一次；测速或下载任一环节失败就完全重新执行整轮流程（重新测速 + 重新下载），最多 3 轮（`UPDATE_ATTEMPTS`）。
+* **简化一键更新脚本**（`update.py`）：不再查询 commit SHA，始终直接下载分支最新归档，少一次网络请求也不会因 SHA 查询失败而降级；探测与下载请求统一带 `Cache-Control: no-cache` / `Pragma: no-cache`，尽量避免镜像 / CDN 返回缓存旧包。
+* **一键更新不再降级回退**（`update.py`）：删除 `main` → `master` 的分支回退与「逐个镜像 × 逐个分支」续试，只用测速最快的镜像下载一次；测速或下载任一环节失败就完全重新执行整轮流程（重新测速 + 重新下载）。
+* **一键更新改为无限重试**（`update.py`）：`UPDATE_ATTEMPTS` 默认 `None`（无限），每轮失败后按 `2s → 15s` 线性退避再整轮重来，`Ctrl+C` 可中止；`main(max_rounds=...)` 仍可显式限制轮数，便于测试。
+* **一键更新支持 uv 安装依赖**（`update.py`）：新增 `_find_uv()` 与 `install_requirements()` 回退链（`uv pip install --python <当前解释器>` → `python -m pip` → `ensurepip` 自举），修复 `uv run` 环境下虚拟环境没有 pip 导致依赖只装一半并仅打印「警告」的问题；依赖失败会明确提示并返回非成功状态。
+* **一键更新镜像源扩充与模块化**（`update.py`）：镜像统一收口到 `DIRECT_PROVIDERS` / `_PREFIX_PROXIES` / `_HOST_MIRRORS` 三类注册表，由 `build_mirrors()` 展开并去重，镜像数从 24 个扩到 30+；新增镜像只需追加一行。
+* **一键更新只使用合法 ZIP 镜像**（`update.py`）：新增 `_usable()`，探测返回 HTML 错误页（非 `PK` 开头）的镜像直接剔除，避免像日志里那样挑到 `slink.ltd` 后下载到错误页并报「返回内容非 ZIP」；测速日志同时输出「有响应 N 个，合法 ZIP M 个」。
+* **下载进度单位可读化**（`update.py`）：新增 `_fmt_size()`，进度显示从 `0KB/0KB` 改为 `B / KB / MB / GB` 自适应。
 
 ### 界面
 

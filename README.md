@@ -87,13 +87,17 @@ python scripts/build/package.py
 ### 一键更新
 
 ```bash
-python update.py            # 直接更新（无确认）
+python update.py            # 直接更新（无确认，失败无限重试）
 python update.py --quiet    # 不输出任何日志，仅保留退出码
 ```
 
-纯下载覆盖：并发测速全部 GitHub 镜像，取最快的镜像下载分支**最新归档**（不再查询 commit SHA），解压覆盖代码并清理 GitHub 上已删除的文件，保留 `db/`、`uploads/`、`backups/`、`.env` 等运行期数据。
+纯下载覆盖：并发测速全部 GitHub 镜像，取最快的**合法 ZIP** 镜像下载分支最新归档（不再查询 commit SHA，返回 HTML 错误页的镜像在探测阶段就被剔除），解压覆盖代码并清理 GitHub 上已删除的文件，保留 `db/`、`uploads/`、`backups/`、`.env` 等运行期数据。
 
-不做降级回退：不会因为失败就换其它镜像或回退 `master` 分支；只要测速或下载任一环节失败，就**完全重新执行**整轮流程（重新测速 + 重新下载），最多 3 轮（`UPDATE_ATTEMPTS`）。另外，若测速时所有镜像速度都是 0 会自动重新测速（最多 3 轮），探测与下载请求都带 `Cache-Control: no-cache` 尽量避免镜像 / CDN 返回缓存旧包。更新完成后需手动重启服务使新代码生效。
+不做降级回退：不会因为失败就换其它镜像或回退 `master` 分支；测速或下载任一环节失败就**完全重新执行**整轮流程（重新测速 + 重新下载），默认**无限重试**（每轮退避 2s→15s，`Ctrl+C` 可中止）。若所有镜像速度都是 0 或返回非 ZIP，单轮内还会自动重测 3 次。探测与下载请求都带 `Cache-Control: no-cache`。
+
+镜像源可扩展：`DIRECT_PROVIDERS`（官方直连）、`_PREFIX_PROXIES`（前缀代理）、`_HOST_MIRRORS`（主机替换）三类入口由 `build_mirrors()` 统一展开成模板，新增镜像只需追加一行。
+
+依赖安装优先用 uv：`uv run python update.py` 或普通 venv 都适用，依次尝试 `uv pip install --python <当前解释器>` → `python -m pip` → `ensurepip` 自举，避免精简虚拟环境缺少 pip 时无法安装依赖。更新完成后需手动重启服务使新代码生效。
 
 ## 目录结构
 
