@@ -16,11 +16,13 @@
     官方直连），统一用 `{repo}` / `{branch}` 占位符拼接，杜绝路径拼错。
   - **始终下载最新版本**：直接下载分支归档，不再查询 commit SHA；
     请求携带 `Cache-Control: no-cache`，尽量避免镜像 / CDN 返回缓存旧包。
+  - **失败不降级回退**：只用测速最快的镜像下载一次，不切换其它镜像、不回退其它分支；
+    任何一步失败都「完全重新执行」整轮流程（重新测速 + 重新下载），最多 3 轮。
   - **无需确认**：启动即开始，不做任何交互式询问。
 
 用法:
     python update.py                 # 直接更新（无确认）
-    python update.py --branch dev    # 指定分支（默认 main，失败自动回退 master）
+    python update.py --branch dev    # 指定分支（默认 main，失败不会回退其它分支）
     python update.py --quiet         # 不在终端打印任何日志（也可设 BHXZ_UPDATE_QUIET=1）
 """
 
@@ -40,7 +42,6 @@ from datetime import datetime
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 GITHUB_REPO = 'kute0213/bhxz'
 DEFAULT_BRANCH = 'main'
-FALLBACK_BRANCHES = ['main', 'master']
 REQUIREMENTS_FILE = os.path.join(PROJECT_ROOT, 'requirements.txt')
 
 USER_AGENT = 'Mozilla/5.0 (compatible; BHXZ-Updater/2.0)'
@@ -55,6 +56,8 @@ MIRROR_TIMEOUT = 2.0
 SPEEDTEST_BUDGET = 2.0
 # 所有镜像测速结果都是 0 时的重新测速轮数（含首轮，共 SPEEDTEST_ATTEMPTS 轮）
 SPEEDTEST_ATTEMPTS = 3
+# 下载失败时「完全重新执行」整轮更新（重新测速 + 重新下载）的最大轮数
+UPDATE_ATTEMPTS = 3
 # 探测时读取的字节数（用于计算下载速度，避免拉取整个压缩包）
 PROBE_BYTES = 128 * 1024
 # 正式下载时的单次 socket 超时（大文件较宽松）
@@ -572,65 +575,55 @@ def install_requirements():
 
 # ── 主流程 ────────────────────────────────────────────────────────────
 def parse_args(argv):
-    """解析参数：--branch <名称> / --yes（兼容旧用法，均无需确认）。"""
+    """解析参数：--branch <名称> / --yes（兼容旧用法，均无需确认）。
+
+    只返回单个分支名：不再自动回退到 main / master，失败后由主流程整轮重来。
+    """
     branch = DEFAULT_BRANCH
     for i, arg in enumerate(argv):
         if arg in ('--branch', '-b') and i + 1 < len(argv):
             branch = argv[i + 1]
         elif arg.startswith('--branch='):
             branch = arg.split('=', 1)[1]
-    branches = [branch]
-    for b in FALLBACK_BRANCHES:
-        if b not in branches:
-            branches.append(b)
-    return branches
+    return branch
 
 
-def update_via_download(ranked, branches):
-    """从测速结果下载并覆盖（逐个镜像 × 逐个分支尝试）。"""
+def update_via_download(ranked, branch):
+    """用测速最快的镜像下载并覆盖。
+
+    不做任何失败回退：只尝试一次首选镜像，失败即返回 False，
+    由主流程「完全重新执行」（重新测速 + 重新下载）。
+    """
     if not ranked:
         log('无可用镜像源，更新终止', RED)
         return False
 
-    log(f'首选镜像: {ranked[0]["name"]} '
-        f'({ranked[0]["speed"] / 1024:.0f}KB/s)', GREEN)
-    if len(ranked) > 1:
-        backups = ', '.join(r['name'] for r in ranked[1:4])
-        log(f'备用镜像: {backups}', YELLOW)
+    item = ranked[0]
+    log(f'使用镜像: {item["name"]} ({item["speed"] / 1024:.0f}KB/s)', GREEN)
 
     tmp_dir = tempfile.mkdtemp(prefix='bhxz_update_')
     zip_path = os.path.join(tmp_dir, 'update.zip')
     try:
         # 始终下载分支最新归档，无需先查询 commit SHA
-        log('将下载分支最新版本', GREEN)
+        url = build_url(item['template'], branch)
+        log(f'尝试下载（分支 {branch}）：{item["name"]}', CYAN)
+        ok, err = download_zip(url, zip_path)
+        if not ok:
+            log(f'  下载失败: {err}', YELLOW)
+            return False
 
-        for i, item in enumerate(ranked):
-            for branch in branches:
-                url = build_url(item['template'], branch)
-                label = f'{item["name"]}（分支 {branch}）'
-                log(f'尝试下载 [{i + 1}/{len(ranked)}] {label}', CYAN)
-                ok, err = download_zip(url, zip_path)
-                if not ok:
-                    log(f'  失败: {err}', YELLOW)
-                    continue
+        extract_dir = os.path.join(tmp_dir, 'extracted')
+        os.makedirs(extract_dir, exist_ok=True)
+        with zipfile.ZipFile(zip_path, 'r') as zf:
+            zf.extractall(extract_dir)
 
-                extract_dir = os.path.join(tmp_dir, 'extracted')
-                if os.path.isdir(extract_dir):
-                    shutil.rmtree(extract_dir, ignore_errors=True)
-                os.makedirs(extract_dir, exist_ok=True)
-                with zipfile.ZipFile(zip_path, 'r') as zf:
-                    zf.extractall(extract_dir)
+        src_dir = _find_source_dir(extract_dir)
+        if not src_dir:
+            log('  解压后未找到项目目录', YELLOW)
+            return False
 
-                src_dir = _find_source_dir(extract_dir)
-                if not src_dir:
-                    log('  解压后未找到项目目录，重试其他镜像', YELLOW)
-                    continue
-
-                apply_update(src_dir)
-                return True
-
-        log('所有镜像与分支均下载失败，请检查网络后重试', RED)
-        return False
+        apply_update(src_dir)
+        return True
     except Exception as e:
         log(f'更新失败: {e}', RED)
         return False
@@ -647,16 +640,28 @@ def main():
     log(f'仓库: {GITHUB_REPO}')
     _out()
 
-    branches = parse_args(sys.argv[1:])
+    branch = parse_args(sys.argv[1:])
 
-    # 1. 多线程同时测速（速度全为 0 时自动重新测速）
-    ranked = speedtest_with_retry(branches[0])
-    if not ranked:
-        log('无法连接到任何镜像源，请检查网络后重试', RED)
-        return False
+    # 失败不回退到其它镜像 / 分支：任何一步失败都「完全重新执行」整轮流程，
+    # 即重新测速（镜像排名可能变化）后再次下载，最多 UPDATE_ATTEMPTS 轮。
+    for attempt in range(1, UPDATE_ATTEMPTS + 1):
+        if attempt > 1:
+            _out()
+            log(f'第 {attempt - 1} 次执行失败，正在完全重新执行'
+                f'（第 {attempt}/{UPDATE_ATTEMPTS} 轮）...', YELLOW)
 
-    # 2. 下载并覆盖
-    if not update_via_download(ranked, branches):
+        # 1. 多线程同时测速（速度全为 0 时自动重新测速）
+        ranked = speedtest_with_retry(branch)
+        if not ranked:
+            log('无法连接到任何镜像源', RED)
+            continue
+
+        # 2. 下载并覆盖
+        if update_via_download(ranked, branch):
+            break
+        log('本次下载失败', YELLOW)
+    else:
+        log(f'已完整执行 {UPDATE_ATTEMPTS} 轮仍失败，请检查网络后重试', RED)
         return False
 
     # 3. 安装依赖
