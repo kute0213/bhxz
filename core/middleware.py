@@ -66,29 +66,15 @@ CSP_POLICY = (
 # 浏览器功能权限：默认拒绝敏感能力，仅放行本域剪贴板写入与麦克风。
 # 麦克风仍由浏览器逐次询问用户授权；全站放行是为了无刷新切页进入直播页时
 # 不需要整页刷新也能取得麦克风权限。
+#
+# 只下发 Permissions-Policy：Feature-Policy 是它的旧版标头，两个标头同时声明
+# 同一功能（microphone）时浏览器会告警
+# 「Some features are specified in both Feature-Policy and Permissions-Policy」，
+# 因此这里彻底不再发送 Feature-Policy。
 PERMISSIONS_POLICY = (
     "geolocation=(), camera=(), microphone=(self), payment=(), usb=(), "
     "magnetometer=(), gyroscope=(), accelerometer=(), clipboard-write=(self)"
 )
-
-# 音频直播页面同样使用放行麦克风的策略（保留独立常量，便于后续按需收紧）。
-LIVE_MIC_PERMISSIONS_POLICY = (
-    "geolocation=(), camera=(), microphone=(self), payment=(), usb=(), "
-    "magnetometer=(), gyroscope=(), accelerometer=(), clipboard-write=(self)"
-)
-# 旧版 Chrome 使用的 Feature-Policy，仅直播页下发，兼容仍读取旧标头的浏览器。
-LIVE_MIC_FEATURE_POLICY = "microphone 'self'"
-
-
-def _is_live_path(path):
-    return path == '/live' or path.startswith('/live/')
-
-
-def _permissions_policy(path):
-    """按请求路径返回 Permissions-Policy（直播页放行麦克风）。"""
-    if _is_live_path(path):
-        return LIVE_MIC_PERMISSIONS_POLICY
-    return PERMISSIONS_POLICY
 
 
 # ---------------------------------------------------------------------------
@@ -145,22 +131,21 @@ def _set_security_headers(response):
     """为每个响应统一写入安全标头（after_request 钩子）。
 
     放在 after_request 而非 before_request：即使请求被提前终止（404/403 错误页、
-    公共文件命中）也能完整下发标头；使用 setdefault 保留个别路由自定义的标头。
+    公共文件命中）也能完整下发标头；除功能权限标头外使用 setdefault，保留个别
+    路由自定义的标头。
     """
     # ---- 基础防护：防 MIME 嗅探 / 防点击劫持 / 防 Referer 泄露 ----
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'SAMEORIGIN')
     response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
 
-    # ---- 浏览器功能权限（直播页强制放行麦克风，其余页面默认拒绝） ----
-    # 直播页直接赋值而不是 setdefault：避免上游/其他中间件已写入 microphone=()
-    # 时无法覆盖，导致实时录音被权限策略拦截。
-    if _is_live_path(request.path):
-        response.headers['Permissions-Policy'] = LIVE_MIC_PERMISSIONS_POLICY
-        response.headers.setdefault('Feature-Policy', LIVE_MIC_FEATURE_POLICY)
-    else:
-        response.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
-        response.headers.setdefault('Feature-Policy', LIVE_MIC_FEATURE_POLICY)
+    # ---- 浏览器功能权限 ----
+    # 全站统一放行本域麦克风（直播录音），直接赋值确保不会被上游的
+    # microphone=() 覆盖；同时主动移除旧版 Feature-Policy，避免与
+    # Permissions-Policy 同时声明 microphone 触发浏览器告警。
+    response.headers['Permissions-Policy'] = PERMISSIONS_POLICY
+    if 'Feature-Policy' in response.headers:
+        del response.headers['Feature-Policy']
 
     # ---- 跨源隔离 ----
     response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')

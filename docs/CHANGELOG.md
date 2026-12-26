@@ -31,6 +31,7 @@
 
 ### 修复
 
+* **Feature-Policy 与 Permissions-Policy 冲突告警**（`core/middleware.py`）：两个标头同时声明 `microphone` 时浏览器会提示「Values defined in Permissions-Policy header will be used」。现在只下发 `Permissions-Policy`（全站放行本域麦克风供直播录音），并主动移除可能存在的 `Feature-Policy`；删除不再使用的 `LIVE_MIC_FEATURE_POLICY` / `LIVE_MIC_PERMISSIONS_POLICY` 与 `_is_live_path()`，避免直播页与非直播页策略重复维护。
 * **加载完成时闪一下**（`static/templates/base.html`、`static/css/base.css`）：根因有三处——加载页外层自带不透明底色，面板滑出后仍要等 760ms 才移除元素，形成「硬切」；站点背景图由 JS 异步加载，收起后才淡入；页面内容可能还在入场动画中。现在收起前先把 `.page-content` 置为最终可见状态、等待 `.site-background` 加上 `bg-loaded` 并立即切到不透明（最多等 2.5s），再滑出面板；同时 `.loader-done #site-loader` 的底色淡出为 `rgba(248,250,252,0)`，与面板滑出交叉过渡，不再闪白。
 * **点击搜索框没有反应**（`static/js/core/soft-nav.js`）：`search.js` 通过 `#page-scripts` 加载，旧实现按 `src` 判断「已加载就跳过」，软导航后新页面的搜索框始终没有绑定展开 / 输入事件。现在 `#page-scripts` 与 `#page-extra-scripts` 中的页面组件在每次切页后都重新执行，仅跳过 `data-page-global="1"` 的基础设施脚本；组件注册的文档级监听由页面生命周期管理器在下次切页时清理。
 * **切页后旧页面定时器 / 异步请求报错**（`static/js/core/page-lifecycle.js`、`static/js/core/soft-nav.js`、`static/templates/base.html`）：

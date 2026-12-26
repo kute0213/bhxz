@@ -147,3 +147,12 @@ def test_trailing_slash_redirects(client):
 def test_static_asset_not_redirected(client):
     resp = client.get('/static/css/base.css')
     assert resp.status_code == 200
+
+
+def test_only_permissions_policy_header(client):
+    """只下发 Permissions-Policy；同时下发 Feature-Policy 会触发浏览器告警。"""
+    for path in ('/', '/live', '/server-status'):
+        resp = client.get(path, follow_redirects=True)
+        policy = resp.headers.get('Permissions-Policy', '')
+        assert 'microphone=(self)' in policy, f'{path} 未放行麦克风: {policy!r}'
+        assert 'Feature-Policy' not in resp.headers, f'{path} 仍下发了 Feature-Policy'

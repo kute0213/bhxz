@@ -252,6 +252,7 @@ app.py ──→ routes/（HTTP 薄层）──→ services/（纯业务逻辑�
 
 ## 安全与运维
 
+- **安全标头**：统一 `after_request` 下发 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` / CSP / HSTS。功能权限只使用 `Permissions-Policy`（全站放行本域麦克风供直播录音），**不再同时下发旧版 `Feature-Policy`**，避免浏览器告警「Some features are specified in both Feature-Policy and Permissions-Policy」。
 - **防火墙**：DuckDB 高性能引擎，WSGI 入口先于业务逻辑拦截；支持 DDoS、SQL 注入、XSS、路径穿越、命令注入、敏感文件探测、恶意 UA 检测与自动封禁。
 - **API 限流**：按 IP 计数，超限返回 429；刷新页面自动重置。
 - **自动维护**：每日定时备份 `/uploads/`（含 SQLite / DuckDB 一致快照），按保留数量清理旧备份与日志。
