@@ -84,6 +84,15 @@ python scripts/build/package.py
 
 输出 `release/bhxz-YYYYMMDD-HHMMSS.zip`（排除数据库、上传、备份、SSL、日志与第三方大文件）。`release/` 与 `*.zip` 已在 `.gitignore` 中。
 
+### 一键更新
+
+```bash
+python update.py            # 直接更新（无确认）
+python update.py --quiet    # 不输出任何日志，仅保留退出码
+```
+
+纯下载覆盖：并发测速全部 GitHub 镜像后，始终下载分支**最新归档**（不再查询 commit SHA），解压覆盖代码并清理 GitHub 上已删除的文件，保留 `db/`、`uploads/`、`backups/`、`.env` 等运行期数据。探测与下载请求都带 `Cache-Control: no-cache`，尽量避免镜像 / CDN 返回缓存旧包；若测速时所有镜像速度都是 0，会自动重新测速（最多 3 轮）。更新完成后需手动重启服务使新代码生效。
+
 ## 目录结构
 
 ```

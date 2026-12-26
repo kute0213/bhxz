@@ -11,6 +11,10 @@
 * **下拉框挂载到 body**（`static/js/core/base.js`、`static/css/base.css`）：`.custom-select` 展开时移到 `body` 并使用 `fixed` 定位，随滚动 / 缩放重新定位，彻底修复卡片与弹窗内下拉被裁剪的问题。
 * **音频上传支持 MP4**（`config.py`、`services/music/upload/`、`static/templates/music/upload.html`）：大喇叭音频允许上传 `.mp4`，ffmpeg 通过 `-map 0:a` 自动提取音轨并转码为 HLS 与唱片 MP3，原始视频文件在转码完成后删除。
 
+### 变更
+
+* **简化一键更新脚本**（`update.py`）：不再查询 commit SHA，始终直接下载分支最新归档，少一次网络请求也不会因 SHA 查询失败而降级；探测与下载请求统一带 `Cache-Control: no-cache` / `Pragma: no-cache`，尽量避免镜像 / CDN 返回缓存旧包；测速时若所有镜像速度都是 0，会自动重新测速（最多 3 轮）后再决定是否继续。
+
 ### 界面
 
 * **导航栏动画精简**（`static/css/base.css`）：去掉回弹曲线、悬停位移、下拉缩放、渐变激活条与文字发光，统一为颜色 / 背景 160ms 过渡。

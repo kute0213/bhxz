@@ -56,3 +56,46 @@ def test_ascii_progress_fallback_when_block_char_unsupported():
     )
     proc = _run(code, PYTHONIOENCODING='gbk')
     assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_update_always_downloads_latest_branch():
+    """不再查询 commit SHA，始终下载分支最新归档，并要求不使用缓存。"""
+    src = (ROOT / 'update.py').read_text(encoding='utf-8')
+    assert 'fetch_latest_commit' not in src
+    assert 'sha_url_template' not in src
+    assert "'Cache-Control': 'no-cache'" in src
+
+
+def test_speedtest_retries_when_all_speeds_zero():
+    """所有镜像速度都是 0 时必须重新测速，拿到非 0 后立即停止重试。"""
+    code = (
+        "import update\n"
+        "calls = []\n"
+        "def fake(branch):\n"
+        "    calls.append(branch)\n"
+        "    speed = 0.0 if len(calls) < 3 else 51200.0\n"
+        "    return [{'name': 'a', 'speed': speed}]\n"
+        "update.speedtest = fake\n"
+        "ranked = update.speedtest_with_retry('main', attempts=5)\n"
+        "assert len(calls) == 3, calls\n"
+        "assert ranked[0]['speed'] == 51200.0\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')
+
+
+def test_speedtest_gives_up_after_max_attempts():
+    """速度一直是 0 时按上限轮数重试后返回最后一轮结果，不无限重试。"""
+    code = (
+        "import update\n"
+        "calls = []\n"
+        "def fake(branch):\n"
+        "    calls.append(branch)\n"
+        "    return [{'name': 'a', 'speed': 0.0}]\n"
+        "update.speedtest = fake\n"
+        "ranked = update.speedtest_with_retry('main', attempts=3)\n"
+        "assert len(calls) == 3, calls\n"
+        "assert ranked == [{'name': 'a', 'speed': 0.0}]\n"
+    )
+    proc = _run(code)
+    assert proc.returncode == 0, proc.stderr.decode('utf-8', 'replace')

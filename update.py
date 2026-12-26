@@ -11,10 +11,11 @@
     删除」的文件与目录；`uploads/` 等运行期数据在保护名单中，强制跳过、绝不删除。
   - **多线程同时测速**：所有镜像同时发起探测，单个镜像 2 秒超时，
     整个测速环节最大 2 秒（用屏障同步起跑 + 统一截止时间收敛）。
+    若所有镜像测得的速度都是 0，会自动重新测速（最多重试 3 轮）。
   - **镜像路径正确拼接**：每个镜像声明自己的 URL 模板（前缀型代理 / 主机替换型 /
     官方直连），统一用 `{repo}` / `{branch}` 占位符拼接，杜绝路径拼错。
-  - **固定版本下载**：先查分支最新 commit SHA，再下载 `<sha>` 归档（内容不可变），
-    避免第三方镜像 / CDN 缓存旧 ZIP 导致「更新后反而退回旧版本」。
+  - **始终下载最新版本**：直接下载分支归档，不再查询 commit SHA；
+    请求携带 `Cache-Control: no-cache`，尽量避免镜像 / CDN 返回缓存旧包。
   - **无需确认**：启动即开始，不做任何交互式询问。
 
 用法:
@@ -24,9 +25,7 @@
 """
 
 import os
-import re
 import sys
-import json
 import time
 import shutil
 import zipfile
@@ -54,12 +53,12 @@ PRINT_LOGS = True
 # 测速：单个镜像探测超时 & 整个测速阶段总预算（秒）
 MIRROR_TIMEOUT = 2.0
 SPEEDTEST_BUDGET = 2.0
+# 所有镜像测速结果都是 0 时的重新测速轮数（含首轮，共 SPEEDTEST_ATTEMPTS 轮）
+SPEEDTEST_ATTEMPTS = 3
 # 探测时读取的字节数（用于计算下载速度，避免拉取整个压缩包）
 PROBE_BYTES = 128 * 1024
 # 正式下载时的单次 socket 超时（大文件较宽松）
 DOWNLOAD_TIMEOUT = 120
-# 查询最新提交 SHA 的超时（Atom / API）
-ATOM_TIMEOUT = 8
 
 # 覆盖时保留的根级内容（运行期数据 / 本地配置，绝不覆盖）
 EXCLUDE_ROOT = {
@@ -101,9 +100,6 @@ PROTECTED_NAMES = {'__pycache__', '.pytest_cache', 'node_modules', '.DS_Store', 
 # 官方归档地址：github.com 会 302 到 codeload.github.com
 _GH_ARCHIVE = 'https://github.com/{repo}/archive/refs/heads/{branch}.zip'
 _GH_CODELOAD = 'https://codeload.github.com/{repo}/zip/refs/heads/{branch}'
-_GH_API_COMMIT = 'https://api.github.com/repos/{repo}/commits/{branch}'
-# 分支提交 Atom 源：无需鉴权、无 rate limit，用于取最新 commit SHA
-_GH_COMMITS_ATOM = 'https://github.com/{repo}/commits/{branch}.atom'
 
 # 前缀型代理：在其后拼接完整 GitHub 归档地址
 _PREFIX_PROXIES = [
@@ -160,49 +156,6 @@ def build_url(template, branch):
         repo=GITHUB_REPO,
         branch=urllib.parse.quote(branch, safe=''),
     )
-
-
-def fetch_latest_commit(branch):
-    """查询分支最新 commit SHA（失败返回 None）。
-
-    GitHub 的分支归档 URL 会被 CDN / 第三方镜像缓存，可能拿到旧版本 ZIP，
-    而 `<sha>` 归档内容固定不可变，可彻底避免「更新后反而退回旧版本」。
-    优先读免鉴权的 Atom 提交源，失败再退回 GitHub API。
-    """
-    quoted = urllib.parse.quote(branch, safe='')
-    atom_url = _GH_COMMITS_ATOM.format(repo=GITHUB_REPO, branch=quoted)
-    try:
-        req = urllib.request.Request(atom_url, headers={'User-Agent': USER_AGENT})
-        with urllib.request.urlopen(req, timeout=ATOM_TIMEOUT) as resp:
-            text = resp.read(65536).decode('utf-8', 'ignore')
-        m = re.search(r'Grit::Commit/([0-9a-f]{40})', text)
-        if m:
-            return m.group(1)
-    except Exception:
-        pass
-
-    api_url = _GH_API_COMMIT.format(repo=GITHUB_REPO, branch=quoted)
-    try:
-        req = urllib.request.Request(api_url, headers={
-            'User-Agent': USER_AGENT,
-            'Accept': 'application/vnd.github+json',
-        })
-        with urllib.request.urlopen(req, timeout=ATOM_TIMEOUT) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
-        sha = str((data or {}).get('sha') or '')
-        return sha if len(sha) == 40 and all(c in '0123456789abcdef' for c in sha) else None
-    except Exception:
-        return None
-
-
-def sha_url_template(template, sha):
-    """把分支模板换成同一镜像的固定版本（commit SHA）模板；不支持返回 None。"""
-    if 'archive/refs/heads/{branch}.zip' in template:
-        return template.replace(
-            'archive/refs/heads/{branch}.zip', 'archive/' + sha + '.zip')
-    if 'zip/refs/heads/{branch}' in template:
-        return template.replace('zip/refs/heads/{branch}', 'zip/' + sha)
-    return None
 
 
 # ── 终端颜色（Windows 兼容） ──────────────────────────────────────────
@@ -309,6 +262,9 @@ def _probe(index, mirror, barrier, results, branch):
         req = urllib.request.Request(url, headers={
             'User-Agent': USER_AGENT,
             'Range': f'bytes=0-{PROBE_BYTES - 1}',
+            # 探测也要求最新内容，避免镜像缓存旧包后再拿去下载
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
         })
         resp = urllib.request.urlopen(req, timeout=MIRROR_TIMEOUT)
         try:
@@ -370,6 +326,27 @@ def speedtest(branch):
     return available
 
 
+def speedtest_with_retry(branch, attempts=SPEEDTEST_ATTEMPTS):
+    """测速；若所有镜像的速度都是 0（或没有可用镜像）就重新测速。
+
+    网络抖动、镜像临时限速时常出现「连接成功但速度为 0」，直接拿这种结果去
+    下载会挑不出可用镜像。这里最多重试 ``attempts`` 轮，仍为 0 时返回最后一轮
+    结果，由调用方决定是否失败退出。
+    """
+    attempts = max(1, int(attempts))
+    ranked = []
+    for round_no in range(1, attempts + 1):
+        ranked = speedtest(branch)
+        if any(r['speed'] > 0 for r in ranked):
+            return ranked
+        if round_no < attempts:
+            log(f'所有镜像测速速度均为 0，正在重新测速'
+                f'（第 {round_no + 1}/{attempts} 轮）...', YELLOW)
+    if ranked:
+        log('重新测速后速度仍为 0，将按现有结果继续尝试下载', YELLOW)
+    return ranked
+
+
 # ── 下载与解压 ────────────────────────────────────────────────────────
 def _print_progress(got, total, speed):
     if _QUIET:
@@ -390,7 +367,12 @@ def _print_progress(got, total, speed):
 def download_zip(url, dest):
     """下载 ZIP 并做基础校验，返回 (success, error_msg)。"""
     try:
-        req = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+        req = urllib.request.Request(url, headers={
+            'User-Agent': USER_AGENT,
+            # 要求最新内容：避免镜像 / CDN 直接返回缓存的旧 ZIP
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache',
+        })
         resp = urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT)
     except Exception as e:
         return False, f'连接失败: {e}'
@@ -619,23 +601,13 @@ def update_via_download(ranked, branches):
     tmp_dir = tempfile.mkdtemp(prefix='bhxz_update_')
     zip_path = os.path.join(tmp_dir, 'update.zip')
     try:
-        # 优先下载固定 commit 归档：内容不可变，镜像 / CDN 缓存不会回退旧版本
-        sha = fetch_latest_commit(branches[0])
-        if sha:
-            log(f'锁定最新提交: {sha[:8]}（下载固定版本，避免缓存旧代码）', GREEN)
-        else:
-            log('未能获取最新提交，改用分支归档（可能受镜像缓存影响）', YELLOW)
+        # 始终下载分支最新归档，无需先查询 commit SHA
+        log('将下载分支最新版本', GREEN)
 
         for i, item in enumerate(ranked):
-            targets = []
-            if sha:
-                tpl = sha_url_template(item['template'], sha)
-                if tpl:
-                    targets.append((build_url(tpl, branches[0]), f'{item["name"]}（固定版本）'))
             for branch in branches:
-                targets.append((build_url(item['template'], branch), f'{item["name"]}（分支 {branch}）'))
-
-            for url, label in targets:
+                url = build_url(item['template'], branch)
+                label = f'{item["name"]}（分支 {branch}）'
                 log(f'尝试下载 [{i + 1}/{len(ranked)}] {label}', CYAN)
                 ok, err = download_zip(url, zip_path)
                 if not ok:
@@ -677,8 +649,8 @@ def main():
 
     branches = parse_args(sys.argv[1:])
 
-    # 1. 多线程同时测速（整个环节 ≤ 2 秒）
-    ranked = speedtest(branches[0])
+    # 1. 多线程同时测速（速度全为 0 时自动重新测速）
+    ranked = speedtest_with_retry(branches[0])
     if not ranked:
         log('无法连接到任何镜像源，请检查网络后重试', RED)
         return False
