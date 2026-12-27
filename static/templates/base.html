@@ -596,7 +596,7 @@
         </div>
     {% endcall %}
 
-    <script src="{{ url_for('static', filename='js/core/base.js', v='34') }}" data-page-global="1"></script>
+    <script src="{{ url_for('static', filename='js/core/base.js', v='35') }}" data-page-global="1"></script>
     {# 页面按需加载的公共组件（如 uploader.js / search.js / video-player.js），避免全站加载 #}
     <div id="page-scripts">{% block page_scripts %}{% endblock %}</div>
 
@@ -632,7 +632,7 @@
     <div id="page-extra-scripts">{% block extra_script %}{% endblock %}</div>
 
     {# 无刷新切页：仅替换内容容器与页面脚本，导航与全局组件保持不重建 #}
-    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='4') }}" data-page-global="1"></script>
+    <script src="{{ url_for('static', filename='js/core/soft-nav.js', v='5') }}" data-page-global="1"></script>
 
     {# 工信部备案 & 公安备案 & 版权（非首页的独立页脚，首页已内嵌） #}
     {% block beian_footer %}

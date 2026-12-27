@@ -31,6 +31,8 @@
 
 ### 修复
 
+* **注册页「发送验证码」点击无反应**（`static/js/core/base.js`）：`CaptchaModal` 在模块作用域缓存了 `#captcha-modal` 及其子元素。从没有验证码弹窗的页面（如首页）软导航到注册页时，`CaptchaModal` 早已被降级成空函数；即便先有弹窗，`#page-captcha` 被替换后缓存的引用也全部失效。现在改为每次调用重新查询 DOM，并在 `show()` 时用 `dataset.captchaBound` 按需绑定事件，注册、找回密码等所有使用图形验证码的页面都恢复可用。
+* **`#page-scripts` 内联脚本在软导航后不执行**（`static/js/core/soft-nav.js`）：`loadPageComponents()` 原来只处理 `script[src]`，而 `#page-scripts` 是常驻容器不会重建，内联脚本因此只在首次加载时执行。现在外部与内联脚本都会在每次切页后重新执行，避免后续新增页面组件静默失效。
 * **Feature-Policy 与 Permissions-Policy 冲突告警**（`core/middleware.py`）：两个标头同时声明 `microphone` 时浏览器会提示「Values defined in Permissions-Policy header will be used」。现在只下发 `Permissions-Policy`（全站放行本域麦克风供直播录音），并主动移除可能存在的 `Feature-Policy`；删除不再使用的 `LIVE_MIC_FEATURE_POLICY` / `LIVE_MIC_PERMISSIONS_POLICY` 与 `_is_live_path()`，避免直播页与非直播页策略重复维护。
 * **加载完成时闪一下**（`static/templates/base.html`、`static/css/base.css`）：根因有三处——加载页外层自带不透明底色，面板滑出后仍要等 760ms 才移除元素，形成「硬切」；站点背景图由 JS 异步加载，收起后才淡入；页面内容可能还在入场动画中。现在收起前先把 `.page-content` 置为最终可见状态、等待 `.site-background` 加上 `bg-loaded` 并立即切到不透明（最多等 2.5s），再滑出面板；同时 `.loader-done #site-loader` 的底色淡出为 `rgba(248,250,252,0)`，与面板滑出交叉过渡，不再闪白。
 * **点击搜索框没有反应**（`static/js/core/soft-nav.js`）：`search.js` 通过 `#page-scripts` 加载，旧实现按 `src` 判断「已加载就跳过」，软导航后新页面的搜索框始终没有绑定展开 / 输入事件。现在 `#page-scripts` 与 `#page-extra-scripts` 中的页面组件在每次切页后都重新执行，仅跳过 `data-page-global="1"` 的基础设施脚本；组件注册的文档级监听由页面生命周期管理器在下次切页时清理。

@@ -56,6 +56,25 @@ def test_soft_nav_reloads_page_components():
     assert 'loadPageComponents' in js
     # 旧实现会按 src 判断「已加载就跳过」，这会让页面组件二次进入时失效
     assert 'script[src="' not in js
+    # #page-scripts 是常驻容器，内联脚本也必须显式重跑
+    assert "box.querySelectorAll('script')" in js
+
+
+def test_captcha_modal_does_not_cache_dom():
+    """验证码弹窗不能缓存 DOM 引用，否则切页后「发送验证码」会点了没反应。"""
+    root = Path(__file__).resolve().parents[2]
+    js = (root / 'static/js/core/base.js').read_text(encoding='utf-8')
+    start = js.index('var CaptchaModal')
+    block = js[start:js.index('window.__showCaptchaModal')]
+    # 不得在模块作用域缓存 #captcha-modal 及其子元素
+    assert "var modal = document.getElementById('captcha-modal')" not in block
+    assert "var captchaImg = document.getElementById('modal-captcha-img')" not in block
+    # 每次调用都重新查询
+    assert 'function el(id)' in block
+    assert block.count('el(') > 10
+    # 必须在 show 时按需绑定（切页后 #page-captcha 是新节点）
+    assert 'function bind()' in block
+    assert "dataset.captchaBound" in block
 
 
 def test_site_loader_waits_for_real_resources_without_progress_bar():

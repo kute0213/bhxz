@@ -919,22 +919,22 @@ var Toast = (function () {
 })();
 
 // 图形验证码弹窗
+// 注意：无刷新切页会整体替换 #page-captcha 的 DOM，因此这里不能缓存元素引用。
+// 旧实现把 #captcha-modal 的引用缓存到模块作用域，首次进入的页面若没有验证码弹窗
+// （如首页），CaptchaModal 会被降级成空函数；若先有弹窗，切页后引用又全部失效，
+// 结果都是「点击发送验证码没有反应」。现在每次调用都重新查询 DOM。
 var CaptchaModal = (function () {
-    var modal = document.getElementById('captcha-modal');
-    if (!modal) return { show: function() {}, hide: function() {} };
-
-    var captchaImg = document.getElementById('modal-captcha-img');
-    var captchaIdInput = document.getElementById('modal-captcha-id');
-    var captchaCodeInput = document.getElementById('modal-captcha-input');
-    var captchaSubmit = document.getElementById('modal-captcha-submit');
-    var captchaRefresh = document.getElementById('modal-captcha-refresh');
-    var captchaClose = document.getElementById('modal-captcha-close');
-    var captchaHint = document.getElementById('captcha-modal-hint');
-
     var captchaCallback = null;
     var captchaRequestId = 0;
 
+    function el(id) {
+        return document.getElementById(id);
+    }
+
     function loadModalCaptcha() {
+        var captchaImg = el('modal-captcha-img');
+        if (!captchaImg) return;
+        var captchaIdInput = el('modal-captcha-id');
         var previousId = captchaIdInput ? captchaIdInput.value : '';
         var currentRequestId = ++captchaRequestId;
         if (captchaIdInput) captchaIdInput.value = '';
@@ -944,51 +944,47 @@ var CaptchaModal = (function () {
             .then(function(res) { return res.json(); })
             .then(function(data) {
                 if (currentRequestId !== captchaRequestId) return;
+                var img = el('modal-captcha-img');
+                if (!img) return;
+                var idInput = el('modal-captcha-id');
                 if (data.success && data.image && data.captcha_id) {
-                    captchaImg.src = data.image;
-                    captchaImg.alt = '四位图形验证码，点击可刷新';
-                    if (captchaIdInput) captchaIdInput.value = data.captcha_id || '';
+                    img.src = data.image;
+                    img.alt = '四位图形验证码，点击可刷新';
+                    if (idInput) idInput.value = data.captcha_id || '';
                 } else {
-                    captchaImg.alt = '验证码加载失败，点击重试';
+                    img.alt = '验证码加载失败，点击重试';
                 }
             })
             .catch(function(err) {
-                if (currentRequestId === captchaRequestId) captchaImg.alt = '验证码加载失败，点击重试';
+                if (currentRequestId !== captchaRequestId) return;
+                var img = el('modal-captcha-img');
+                if (img) img.alt = '验证码加载失败，点击重试';
                 console.error('加载验证码失败:', err);
             });
     }
 
-    function show(hint, callback) {
-        if (!modal) return;
-        captchaHint.textContent = hint || '请完成图形验证码';
-        captchaCodeInput.value = '';
-        captchaCallback = callback;
-        openModal('captcha-modal');
-        loadModalCaptcha();
-        setTimeout(function() { captchaCodeInput.focus(); }, 150);
-    }
-
-    function hide() {
-        if (!modal) return;
-        closeModal('captcha-modal');
-        captchaCallback = null;
-    }
-
     function verify() {
-        var code = captchaCodeInput.value.trim();
+        var codeInput = el('modal-captcha-input');
+        var idInput = el('modal-captcha-id');
+        if (!codeInput || !idInput) return;
+
+        var code = codeInput.value.trim();
         if (code.length !== 4) {
             if (typeof Toast !== 'undefined' && Toast.warning) Toast.warning('请输入完整的 4 位验证码');
-            captchaCodeInput.focus();
+            codeInput.focus();
             return;
         }
-        var captchaId = captchaIdInput.value;
+        var captchaId = idInput.value;
         if (!captchaId) {
             if (typeof Toast !== 'undefined' && Toast.warning) Toast.warning('验证码正在加载，请稍候');
             return;
         }
 
-        captchaSubmit.disabled = true;
-        captchaSubmit.textContent = '验证中...';
+        var submitBtn = el('modal-captcha-submit');
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = '验证中...';
+        }
 
         fetch('/api/captcha/verify', {
             method: 'POST',
@@ -1007,37 +1003,93 @@ var CaptchaModal = (function () {
                 hide();
             } else {
                 if (typeof Toast !== 'undefined' && Toast.error) Toast.error(data.message || '验证码错误');
-                captchaCodeInput.value = '';
+                var input = el('modal-captcha-input');
+                if (input) input.value = '';
                 loadModalCaptcha();
-                captchaCodeInput.focus();
+                if (input) input.focus();
             }
         })
         .catch(function() {
             if (typeof Toast !== 'undefined' && Toast.error) Toast.error('网络错误，请重试');
         })
         .finally(function() {
-            captchaSubmit.disabled = false;
-            captchaSubmit.textContent = '验证';
+            var btn = el('modal-captcha-submit');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '验证';
+            }
         });
     }
 
-    // 事件绑定
-    if (captchaSubmit) captchaSubmit.addEventListener('click', verify);
-    if (captchaCodeInput) captchaCodeInput.addEventListener('keydown', function(e) {
-        if (e.key === 'Enter') verify();
-    });
-    if (captchaRefresh) captchaRefresh.addEventListener('click', function() {
-        captchaCodeInput.value = '';
+    function hide() {
+        captchaCallback = null;
+        if (typeof closeModal === 'function') closeModal('captcha-modal');
+    }
+
+    function refreshCaptcha() {
+        var input = el('modal-captcha-input');
+        if (input) input.value = '';
         loadModalCaptcha();
-    });
-    if (captchaImg) captchaImg.addEventListener('click', function() {
-        captchaCodeInput.value = '';
+    }
+
+    // 每次 show 时按需绑定：切页后 #page-captcha 是新节点，需要重新绑定；
+    // 用 dataset 标记避免同一节点重复绑定。
+    function bind() {
+        var submit = el('modal-captcha-submit');
+        var input = el('modal-captcha-input');
+        var refresh = el('modal-captcha-refresh');
+        var img = el('modal-captcha-img');
+        var close = el('modal-captcha-close');
+        var modal = el('captcha-modal');
+
+        if (submit && submit.dataset.captchaBound !== '1') {
+            submit.dataset.captchaBound = '1';
+            submit.addEventListener('click', verify);
+        }
+        if (input && input.dataset.captchaBound !== '1') {
+            input.dataset.captchaBound = '1';
+            input.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') verify();
+            });
+        }
+        if (refresh && refresh.dataset.captchaBound !== '1') {
+            refresh.dataset.captchaBound = '1';
+            refresh.addEventListener('click', refreshCaptcha);
+        }
+        if (img && img.dataset.captchaBound !== '1') {
+            img.dataset.captchaBound = '1';
+            img.addEventListener('click', refreshCaptcha);
+        }
+        if (close && close.dataset.captchaBound !== '1') {
+            close.dataset.captchaBound = '1';
+            close.addEventListener('click', hide);
+        }
+        if (modal && modal.dataset.captchaBound !== '1') {
+            modal.dataset.captchaBound = '1';
+            modal.addEventListener('click', function(e) {
+                if (e.target === modal) hide();
+            });
+        }
+    }
+
+    function show(hint, callback) {
+        var modal = el('captcha-modal');
+        if (!modal) return;
+        bind();
+
+        var hintEl = el('captcha-modal-hint');
+        var inputEl = el('modal-captcha-input');
+        if (hintEl) hintEl.textContent = hint || '请完成图形验证码';
+        if (inputEl) inputEl.value = '';
+        captchaCallback = callback;
+
+        if (typeof openModal === 'function') openModal('captcha-modal');
         loadModalCaptcha();
-    });
-    if (captchaClose) captchaClose.addEventListener('click', hide);
-    if (modal) modal.addEventListener('click', function(e) {
-        if (e.target === modal) hide();
-    });
+        setTimeout(function() {
+            var input = el('modal-captcha-input');
+            if (input) input.focus();
+        }, 150);
+    }
 
     return { show: show, hide: hide };
 })();

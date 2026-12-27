@@ -127,13 +127,29 @@
     }
 
     function loadPageComponents(doc) {
-        var tasks = [];
-        doc.querySelectorAll('#page-scripts script[src]').forEach(function (s) {
-            var src = new URL(s.getAttribute('src'), location.href).href;
-            if (!isGlobalAsset(src)) tasks.push(src);
-        });
-        return tasks.reduce(function (p, src) {
-            return p.then(function () { return loadScript(src); });
+        // #page-scripts 是常驻容器（切页时不重建），因此其中的脚本必须在每次
+        // 软导航后显式重新执行；内联脚本同样处理，避免未来页面组件静默失效。
+        var box = doc.getElementById('page-scripts');
+        if (!box) return Promise.resolve();
+        var scripts = Array.prototype.slice.call(box.querySelectorAll('script'));
+        return scripts.reduce(function (p, s) {
+            return p.then(function () {
+                var src = s.getAttribute('src');
+                if (!src) {
+                    var code = s.textContent;
+                    if (code && code.trim()) {
+                        try {
+                            runInline(code, s.getAttribute('type'));
+                        } catch (e) {
+                            console.error('[soft-nav] 页面内联脚本执行失败', e);
+                        }
+                    }
+                    return;
+                }
+                var abs = new URL(src, location.href).href;
+                if (isGlobalAsset(abs)) return;
+                return loadScript(abs);
+            });
         }, Promise.resolve());
     }
 

@@ -120,7 +120,8 @@ def do_something(user_id, value, ip_address):
   - `#page-modals` / `#page-captcha`：页面弹窗；
   - `#page-scripts`：`{% block page_scripts %}` 按需组件；
   - `#page-extra-scripts`：`{% block extra_script %}` 页面脚本。
-  `#page-scripts` 里的组件脚本（如 `search.js`）在每次切页后都会重新执行，因为它们需要绑定新 DOM；只有 `data-page-global="1"` 的基础设施脚本会被跳过。因此组件脚本必须写成幂等 IIFE：不要重复往 `document` / `window` 注册长期监听（页面生命周期会在切页时清理页面脚本注册的监听），也不要在页面脚本里缓存跨页面 DOM 引用。
+  `#page-scripts` 里的组件脚本（如 `search.js`）在每次切页后都会重新执行，因为它们需要绑定新 DOM；`#page-scripts` 中的内联脚本同样会被重新执行；只有 `data-page-global="1"` 的基础设施脚本会被跳过。因此组件脚本必须写成幂等 IIFE：不要重复往 `document` / `window` 注册长期监听（页面生命周期会在切页时清理页面脚本注册的监听），也不要在页面脚本里缓存跨页面 DOM 引用。
+  **全局模块禁止缓存页面容器内的 DOM**：`#page-captcha` / `#page-modals` / `#page-content` 会在切页时被整体替换，`base.js` 等全局模块（切页时不会重新执行）必须每次调用时用 `document.getElementById` 重新查询，并在节点上用 `dataset` 标记「已绑定」来避免重复绑定。参考 `base.js` 的 `CaptchaModal`：旧实现缓存了 `#captcha-modal` 引用，导致从首页软导航到注册页后点击「发送验证码」没有任何反应。
 - **加载页**：`#site-loader` 在 HTML 解析阶段就显示，`soft-nav.js` 的 `initSiteLoader()` 真实等待 `window.load` 与 `document.fonts.ready`（最短 350ms、15 秒兜底）后调用 `window.hideSiteLoader()` 收起。加载页带站点背景、不显示进度条；不要重新引入假进度条或「首次访问才显示」的 localStorage 判断。
 - **页面生命周期**：`static/js/core/page-lifecycle.js` 会自动跟踪页面脚本创建的定时器、事件监听、Observer、EventSource / WebSocket / Worker、麦克风流与 AudioContext，并在切页前统一销毁；页面脚本无需手写清理。若使用未覆盖的资源，调用 `window.pageLifecycle.track(obj)` 或 `window.pageLifecycle.onDispose(fn)` 注册清理。基础脚本（`base.js` / `main.js` / `soft-nav.js` / `modal_close_script` 等）必须标记 `data-page-global="1"`，其全局监听不会被清理。
 - **进度条规范**：统一使用 `macros/progress.html` 的 `progress_track()` 或 `.progress-track / .progress-fill`，只允许纯色或同色系单色渐变，禁止多色渐变、发光和扫光。
