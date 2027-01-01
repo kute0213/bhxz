@@ -1694,7 +1694,7 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 | `review` | `category` / `item_id` / `decision` | 见 [services/message_hub/review.py](../services/message_hub/review.py) 的 `REVIEW_ACTIONS` |
 
 - `is_admin` 为假：**不执行**，`reply_text` 返回「仅管理员可以执行该操作」，`meta.action_ok=false`。
-- `is_admin` 为真：执行并回填业务层结果（成功为空串，失败为业务错误文本，如「指南不存在」）。
+- `is_admin` 为真：执行并回填业务层结果（成功为「同意成功（pending_guide #42）」这类提示，失败为业务错误文本，如「指南不存在」）。
 - 未知 `action.type`：返回「不支持的动作类型」，不执行任何业务。
 
 消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看。
