@@ -121,17 +121,18 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 │   ├── firewall/         #   防火墙（DuckDB 引擎 + WSGI 门禁 + DDoS + API 限流）
 │   ├── security/         #   攻击特征扫描
 │   ├── settings_manager/  sitemap_cache/  indexnow/
+│   ├── message_hub/      #   消息中心（Bot 消息队列 + 待审核推送）
 ├── routes/               # HTTP 路由层（Flask Blueprint）
 │   ├── main/             #   主站（认证/设置/头像/音频）
-│   ├── api/              #   公开 API（统计/验证码/邮箱）
-│   ├── admin/            #   管理后台（20+ 子模块）
+│   ├── api/              #   公开 API（统计/验证码/邮箱/Bot 消息通道）
+│   ├── admin/            #   管理后台（20+ 子模块，含 message_center/）
 │   ├── buildings/ guides/ music/ live/ game_accounts/ bots/
 │   ├── backgrounds/ docs/ public/ sitemap/ indexnow/ community/
 ├── static/               # 前端唯一目录：静态资源 + Jinja2 模板
 │   ├── css/ js/ favicons/ lib/
 │   └── templates/        #   base.html、页面模板、macros/ 通用宏
 ├── docs/                 # 项目文档
-├── scripts/              # build/ 构建脚本、tests/ 测试
+├── scripts/              # build/ 构建脚本、tests/ 测试、astrbot_plugin_bhxz_bridge/ 机器人插件
 ├── uploads/              # 运行期上传（guides/ backgrounds/ music/ live/ db/）
 ├── backups/              # 自动维护备份（默认 ../bhxz_backups，可配置）
 └── ssl/                  # HTTPS 证书（可选）
@@ -180,6 +181,17 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **防火墙**：IP / 账号封禁、白名单、可疑访问拦截、DDoS 防护、API 限流。
 - **日志中心**：全局日志、严重错误日志、模块日志，SSE 实时推送与按来源过滤。
 - **访问日志抓取**、**广播邮件**、**公开路径映射**、**模组介绍**、**自动维护备份**。
+- **消息中心**：独立的邮件 / Bot 群消息收发管理页。官网把待发送消息写入队列，AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群；待审核内容（指南 / 音频 / 建筑 / 背景）会自动入队，服务器离线时消息保留在队列中。
+
+## 群消息机器人（AstrBot 插件）
+
+`scripts/astrbot_plugin_bhxz_bridge/` 是 AstrBot 4.30.x 插件，负责把官网消息推送到群、并可把群消息回传官网：
+
+1. 把插件文件夹放入 AstrBot 的 `data/plugins/` 并重载；
+2. 后台「管理中心 → 消息中心」开启「启用 Bot 群消息」，点击 Token 旁的「生成」并保存；
+3. 插件配置项：官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）、拉取间隔。
+
+详见 [插件说明](scripts/astrbot_plugin_bhxz_bridge/README.md)。
 
 ## 配置
 
@@ -229,6 +241,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 | `/api/backgrounds/list` | 背景图片 |
 | `/api/game-accounts/*` | 游戏账号申请与封禁 |
 | `/api/bots/*` | 假人申请 |
+| `/api/bot/messages` | 群机器人消息通道（Token 认证，`GET` 拉取 / `POST` 上报） |
 | `/api/live/*` | 音频直播 |
 | `/api/docs/*` | 站内文档 |
 | `/admin/api/*` | 管理后台全部接口 |

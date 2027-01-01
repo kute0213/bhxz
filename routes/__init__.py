@@ -13,7 +13,7 @@ def register_blueprints(app: Flask):
     """
     from routes.main import main_bp
     from routes.admin import admin_bp
-    from routes.api import api_bp, captcha_bp, email_code_bp
+    from routes.api import api_bp, captcha_bp, email_code_bp, bot_message_bp
     from routes.docs import docs_bp
     from routes.guides import guides_bp
     from routes.buildings import buildings_bp
@@ -27,7 +27,7 @@ def register_blueprints(app: Flask):
 
     blueprints = [
         public_bp, main_bp, admin_bp,
-        api_bp, captcha_bp, email_code_bp,
+        api_bp, captcha_bp, email_code_bp, bot_message_bp,
         docs_bp, guides_bp, buildings_bp,
         backgrounds_bp, sitemap_bp, indexnow_bp, account_apply_bp,
         bots_bp, live_bp,

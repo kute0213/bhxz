@@ -490,6 +490,14 @@ SETTINGS_REGISTRY = [
     ('BOT_SPAWN_COMMAND', '/player {name} spawn at {x} {y} {z}', 'str', '生成假人指令模板', '审批通过时通过 RCON 执行。可用占位符：{name}（假人名称）、{x} / {y} / {z}（坐标）。默认适配 Carpet 假人：/player {name} spawn at {x} {y} {z}', '假人'),
     ('BOT_KILL_COMMAND', '/kill {name}', 'str', '杀死假人指令模板', '到达下线时间或管理员手动下线时通过 RCON 执行。可用占位符：{name}（假人名称）。默认：/kill {name}', '假人'),
 
+    # 消息中心（官网 ↔ 群机器人，Token 认证）
+    ('BOT_MESSAGE_ENABLED', False, 'bool', '启用 Bot 群消息', '开启后官网会把待发送的群消息写入队列，由 AstrBot 插件定时拉取并推送到群；关闭后不再新增消息（历史消息仍可在「消息中心」查看）', '消息中心'),
+    ('BOT_MESSAGE_TOKEN', '', 'password', 'Bot 认证 Token', '机器人调用 /api/bot/messages 时的认证令牌（Authorization: Bearer <Token>）。留空表示拒绝一切调用；建议点击「生成」使用 64 位随机串', '消息中心'),
+    ('BOT_SITE_URL', 'http://127.0.0.1:5000', 'str', '官网地址', 'AstrBot 插件访问官网的根地址（含协议与端口，如 http://127.0.0.1:5000）。仅用于后台展示与插件默认配置', '消息中心'),
+    ('BOT_GROUP_ID', '', 'str', '默认推送群号', '消息默认推送到的群号 / 会话标识，插件未单独配置时使用此值', '消息中心'),
+    ('BOT_NOTIFY_PENDING', True, 'bool', '待审核内容推送群消息', '开启后，指南 / 音频 / 建筑 / 背景图片等新的待审核内容会额外推送一条群消息（需同时启用「启用 Bot 群消息」）', '消息中心'),
+    ('BOT_MESSAGE_QUEUE_LIMIT', 200, 'int', '消息队列上限', '未发送消息最多保留的条数，超出后自动丢弃最旧的，避免机器人长时间离线时无限堆积', '消息中心'),
+
     ]
 
 

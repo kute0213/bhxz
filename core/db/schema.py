@@ -355,6 +355,23 @@ def init_db():
                 created_at TEXT NOT NULL
             )
         '''),
+        # 消息中心队列：官网 → 群机器人（out）与群机器人 → 官网（in）
+        ('bot_messages', '''
+            CREATE TABLE IF NOT EXISTS bot_messages (
+                id INTEGER PRIMARY KEY,
+                direction TEXT NOT NULL DEFAULT 'out',
+                channel TEXT NOT NULL DEFAULT 'group',
+                category TEXT NOT NULL DEFAULT 'notice',
+                title TEXT DEFAULT '',
+                content TEXT NOT NULL,
+                payload TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'pending',
+                error TEXT DEFAULT '',
+                sender TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        '''),
     ]
 
     for table_name, ddl in tables:
@@ -488,6 +505,15 @@ def init_db():
         )
     except Exception as e:
         log('ERROR', 'DB', f'创建 live_channels 索引失败: {e}')
+
+    # 消息中心：按「方向 + 状态」拉取待发送消息
+    try:
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_bot_messages_pull "
+            "ON bot_messages (direction, status, id)"
+        )
+    except Exception as e:
+        log('ERROR', 'DB', f'创建 bot_messages 索引失败: {e}')
 
     # 失败邮件重试队列：按「状态 + 下次重试时间」扫描到期邮件
     try:

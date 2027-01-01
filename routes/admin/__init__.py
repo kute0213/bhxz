@@ -29,3 +29,4 @@ import routes.admin.account_applications  # noqa: E402,F401
 import routes.admin.bots             # noqa: E402,F401
 import routes.admin.firewall         # noqa: E402,F401
 import routes.admin.live             # noqa: E402,F401
+import routes.admin.message_center    # noqa: E402,F401

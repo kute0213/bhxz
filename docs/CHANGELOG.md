@@ -11,6 +11,11 @@
 * **无刷新切页**（`static/js/core/soft-nav.js`、`static/templates/base.html`）：拦截站内链接，`fetch` 新页面后只替换 `#page-content`、`#page-styles`、`#page-modals`、`#page-captcha`、`#page-extra-scripts`，同步标题 / 描述 / canonical / 导航激活态，并重新执行页面脚本；异常自动回退原生跳转，管理后台、SSE、直播、下载与退出登录仍走整页加载以保证稳定性。
 * **下拉框挂载到 body**（`static/js/core/base.js`、`static/css/base.css`）：`.custom-select` 展开时移到 `body` 并使用 `fixed` 定位，随滚动 / 缩放重新定位，彻底修复卡片与弹窗内下拉被裁剪的问题。
 * **音频上传支持 MP4**（`config.py`、`services/music/upload/`、`static/templates/music/upload.html`）：大喇叭音频允许上传 `.mp4`，ffmpeg 通过 `-map 0:a` 自动提取音轨并转码为 HLS 与唱片 MP3，原始视频文件在转码完成后删除。
+* **群消息机器人通道**（`services/message_hub/`、`routes/api/bot_message/`、`core/db/schema.py`）：新增 `bot_messages` 队列表与单一入口 `GET/POST /api/bot/messages`，使用 `Authorization: Bearer <Token>`（兼容 `X-Bot-Token`）常量时间校验；`GET` 拉取后立即标记已发送，`POST` 为群消息回传官网的预留接口。
+* **待审核内容自动推送**（`routes/guides/api/`、`routes/buildings/pages/`、`services/music/upload/`、`services/background_service/`）：指南、音频、公共建筑、背景图片进入待审核时，除原有邮件外会额外入队一条群消息；邮件与群消息互不影响，任一通道关闭都不影响另一条。
+* **消息中心管理页**（`routes/admin/message_center/`、`static/templates/admin/message_center.html`）：独立的「管理中心 → 消息中心」页面，集中维护 Bot 开关 / Token（一键生成）/ 官网地址 / 群号 / 待审核推送 / 队列上限，并查看收发消息、删除或清空记录、发送测试消息验证链路。
+* **AstrBot 4.30.x 插件**（`scripts/astrbot_plugin_bhxz_bridge/`）：配置官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）与拉取间隔；定时拉取官网消息推送到群，可选把群消息回传官网，并提供 `/bhxz` 指令查看桥接状态。
+* **消息中心配置项**（`config.py`）：新增「消息中心」分类，含 `BOT_MESSAGE_ENABLED`、`BOT_MESSAGE_TOKEN`、`BOT_SITE_URL`、`BOT_GROUP_ID`、`BOT_NOTIFY_PENDING`、`BOT_MESSAGE_QUEUE_LIMIT`，与其它配置一样支持后台在线修改并热生效。
 
 ### 变更
 

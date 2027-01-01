@@ -1522,7 +1522,86 @@
 
 ---
 
-## 13. 附录：路由文件索引
+## 13. Bot 消息通道接口
+
+官网与群机器人（`scripts/astrbot_plugin_bhxz_bridge/`）之间的唯一通道，用 `GET` / `POST` 区分方向，**不走 CSRF**。
+
+### 13.1 认证
+
+Token 与后台「系统设置 → 消息中心」的 `BOT_MESSAGE_TOKEN` 一致，二选一：
+
+| 方式 | 示例 |
+| --- | --- |
+| 请求头（推荐） | `Authorization: Bearer <Token>` |
+| 自定义头 | `X-Bot-Token: <Token>` |
+
+| 情况 | 状态码 | 响应 |
+| --- | --- | --- |
+| 通道未启用 / 未配置 Token | `503` | `{"success": false, "message": "消息通道未启用：..."}` |
+| Token 为空或不匹配 | `401` | `{"success": false, "message": "认证失败：Token 无效"}` |
+
+Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 → 生成」会生成 64 位十六进制 Token，保存后旧 Token 立即失效。
+
+### 13.2 拉取待发送消息（官网 → 群）
+
+`GET /api/bot/messages?limit=20`
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `limit` | int | 1-100，默认 20，超出范围自动收敛 |
+
+响应：拉取到的消息立即被标记为 `sent`，重复拉取不会返回同一条。
+
+```json
+{
+  "success": true,
+  "count": 1,
+  "messages": [
+    {
+      "id": 1234567890123456,
+      "channel": "group",
+      "category": "pending_guide",
+      "title": "[待审核] 服务器指南",
+      "content": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
+      "payload": "{\"category\": \"pending_guide\", \"title\": \"新手入门\", \"author\": \"张三\", \"action\": \"提交\"}",
+      "created_at": "2027-01-01 12:00:00"
+    }
+  ],
+  "stats": {"pending": 0, "sent": 1, "received": 0, "out": 1, "in": 0}
+}
+```
+
+### 13.3 上报群消息（群 → 官网，预留）
+
+`POST /api/bot/messages`
+
+```json
+{
+  "content": "群里的消息内容",
+  "sender": "发送者昵称",
+  "group_id": "123456789",
+  "category": "notice",
+  "title": ""
+}
+```
+
+`content` 必填，其余可选。消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看；当前不做自动回复，后续可在此扩展指令交互。
+
+响应：`{"success": true, "id": 消息ID}`；`content` 为空返回 `400`。
+
+### 13.4 触发场景
+
+| category | 触发点 |
+| --- | --- |
+| `pending_guide` | 指南发布 / 修改后进入待审核 |
+| `pending_music` | 大喇叭音频申请公开 |
+| `pending_building` | 公共建筑提交 |
+| `pending_background` | 背景图片上传完成进入待审核 |
+| `test` | 后台「消息中心 → 发送测试消息」 |
+
+受 `BOT_MESSAGE_ENABLED`（总开关）与 `BOT_NOTIFY_PENDING`（待审核推送）双重控制；队列长度受 `BOT_MESSAGE_QUEUE_LIMIT` 限制，超出时丢弃最旧的待发送消息。
+
+## 14. 附录：路由文件索引
 
 | 模块 | 文件 | 主要接口 |
 | --- | --- | --- |
@@ -1562,3 +1641,5 @@
 | 广播 | [routes/admin/broadcast/__init__.py](../routes/admin/broadcast/__init__.py) | `/admin/broadcast/*` |
 | 模组介绍 | [routes/admin/mod_intros/__init__.py](../routes/admin/mod_intros/__init__.py) | `/admin/mod-intros/*` |
 | 公开路径 | [routes/public/files/__init__.py](../routes/public/files/__init__.py) | `/admin/public-files/*` |
+| Bot 消息通道 | [routes/api/bot_message/__init__.py](../routes/api/bot_message/__init__.py) | `/api/bot/messages` |
+| 消息中心管理 | [routes/admin/message_center/__init__.py](../routes/admin/message_center/__init__.py) | `/admin/messages`、`/admin/api/messages/*` |

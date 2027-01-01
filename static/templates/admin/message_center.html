@@ -1,0 +1,291 @@
+{% extends "admin/_layout.html" %}
+
+{% set admin_title = '消息中心' %}
+{% set admin_subtitle = '邮件与 Bot 群消息的收发配置、队列查看与连通性测试' %}
+
+{% block admin_content %}
+<div class="space-y-6">
+
+    <!-- 通道状态 -->
+    <div class="pixel-card rounded-xl p-6">
+        <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+                <h2 class="text-lg font-bold mb-1">通道状态</h2>
+                <p class="text-cream/60 text-sm">
+                    机器人拉取地址：<code class="text-gold-400">/api/bot/messages</code>
+                    （<code>GET</code> 拉取待发送 · <code>POST</code> 上报群消息）
+                </p>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="channel-state" class="px-3 py-1 rounded-full text-xs bg-white/10">检测中…</span>
+                <button id="btn-refresh" class="btn-secondary px-4 py-2 rounded-lg text-sm">刷新</button>
+            </div>
+        </div>
+        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 text-sm">
+            <div class="bg-white/5 rounded-lg p-3">
+                <dt class="text-cream/50 text-xs">待发送</dt>
+                <dd id="stat-pending" class="text-xl font-bold mt-1">-</dd>
+            </div>
+            <div class="bg-white/5 rounded-lg p-3">
+                <dt class="text-cream/50 text-xs">已发送</dt>
+                <dd id="stat-sent" class="text-xl font-bold mt-1">-</dd>
+            </div>
+            <div class="bg-white/5 rounded-lg p-3">
+                <dt class="text-cream/50 text-xs">已接收</dt>
+                <dd id="stat-received" class="text-xl font-bold mt-1">-</dd>
+            </div>
+            <div class="bg-white/5 rounded-lg p-3">
+                <dt class="text-cream/50 text-xs">官网地址</dt>
+                <dd id="stat-site" class="text-sm font-medium mt-2 break-all">-</dd>
+            </div>
+        </dl>
+    </div>
+
+    <!-- 配置 -->
+    <div class="pixel-card rounded-xl p-6">
+        <h2 class="text-lg font-bold mb-4">通道配置</h2>
+        <div class="space-y-4">
+            {% for item in config_items %}
+            <div class="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6">
+                <div class="sm:w-56 flex-shrink-0">
+                    <label class="text-sm font-medium">{{ item.label }}</label>
+                    <p class="text-cream/45 text-xs mt-1 leading-relaxed">{{ item.description }}</p>
+                </div>
+                <div class="flex-1 max-w-lg">
+                    {% if item.type == 'bool' %}
+                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                        <input type="checkbox" data-key="{{ item.key }}" data-type="bool"
+                               class="w-4 h-4" {% if item.value %}checked{% endif %}>
+                        <span class="text-sm text-cream/70">开启</span>
+                    </label>
+                    {% elif item.type == 'password' %}
+                    <div class="flex gap-2">
+                        <input type="password" data-key="{{ item.key }}" data-type="password"
+                               value="" autocomplete="new-password"
+                               class="input-field flex-1 px-3 py-2 rounded-lg text-sm" placeholder="留空不修改">
+                        <button type="button" data-gen-token
+                                class="btn-secondary px-3 py-2 rounded-lg text-sm whitespace-nowrap">生成</button>
+                    </div>
+                    {% elif item.type == 'int' %}
+                    <input type="number" data-key="{{ item.key }}" data-type="int"
+                           value="{{ item.value }}" class="input-field w-40 px-3 py-2 rounded-lg text-sm">
+                    {% else %}
+                    <input type="text" data-key="{{ item.key }}" data-type="str"
+                           value="{{ item.value }}" class="input-field w-full px-3 py-2 rounded-lg text-sm">
+                    {% endif %}
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="flex flex-wrap gap-3 mt-6">
+            <button id="btn-save" class="btn-primary px-5 py-2 rounded-lg text-sm">保存配置</button>
+            <button id="btn-test" class="btn-secondary px-5 py-2 rounded-lg text-sm">发送测试消息</button>
+        </div>
+        <p class="text-cream/40 text-xs mt-3">
+            提示：开启「启用 Bot 群消息」并配置 Token 后，插件才能拉取消息；Token 修改后旧 Token 立即失效。
+        </p>
+    </div>
+
+    <!-- 消息列表 -->
+    <div class="pixel-card rounded-xl p-6">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <h2 class="text-lg font-bold">消息记录</h2>
+            <div class="flex items-center gap-2">
+                <select id="filter-direction" class="input-field px-3 py-2 rounded-lg text-sm">
+                    <option value="">全部</option>
+                    <option value="out">官网 → 群</option>
+                    <option value="in">群 → 官网</option>
+                </select>
+                <button id="btn-clear-out" class="btn-secondary px-3 py-2 rounded-lg text-sm">清空已发送</button>
+            </div>
+        </div>
+        <div id="message-list" class="space-y-3">
+            <p class="text-cream/50 text-sm">加载中…</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+(function () {
+    'use strict';
+
+    var DIR_LABEL = { out: '官网 → 群', in: '群 → 官网' };
+    var STATUS_LABEL = { pending: '待发送', sent: '已发送', received: '已接收', failed: '失败' };
+    var CATEGORY_LABEL = {
+        pending_guide: '待审核 · 指南', pending_music: '待审核 · 音频',
+        pending_building: '待审核 · 建筑', pending_background: '待审核 · 背景',
+        test: '测试', notice: '通知'
+    };
+
+    function esc(text) {
+        var div = document.createElement('div');
+        div.textContent = text == null ? '' : String(text);
+        return div.innerHTML;
+    }
+
+    function loadMessages() {
+        var dir = document.getElementById('filter-direction').value;
+        var url = '/admin/api/messages?limit=50' + (dir ? '&direction=' + encodeURIComponent(dir) : '');
+        fetch(url, { credentials: 'same-origin' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (!data || !data.success) throw new Error('加载失败');
+                renderChannel(data);
+                renderList(data.messages || []);
+            })
+            .catch(function () {
+                document.getElementById('message-list').innerHTML =
+                    '<p class="text-red-400 text-sm">消息加载失败，请刷新重试</p>';
+            });
+    }
+
+    function renderChannel(data) {
+        var channel = data.channel || {};
+        var badge = document.getElementById('channel-state');
+        if (badge) {
+            var enabled = channel.enabled;
+            badge.textContent = enabled ? '已启用' : (channel.has_token ? '未启用（开关关闭）' : '未配置 Token');
+            badge.className = 'px-3 py-1 rounded-full text-xs ' +
+                (enabled ? 'bg-green-500/20 text-green-300' : 'bg-yellow-500/20 text-yellow-300');
+        }
+        var stats = data.stats || {};
+        document.getElementById('stat-pending').textContent = stats.pending != null ? stats.pending : 0;
+        document.getElementById('stat-sent').textContent = stats.sent != null ? stats.sent : 0;
+        document.getElementById('stat-received').textContent = stats.received != null ? stats.received : 0;
+        document.getElementById('stat-site').textContent = channel.site_url || '-';
+    }
+
+    function renderList(messages) {
+        var box = document.getElementById('message-list');
+        if (!messages.length) {
+            box.innerHTML = '<p class="text-cream/50 text-sm">暂无消息</p>';
+            return;
+        }
+        box.innerHTML = messages.map(function (m) {
+            var status = STATUS_LABEL[m.status] || m.status;
+            var dir = DIR_LABEL[m.direction] || m.direction;
+            var category = CATEGORY_LABEL[m.category] || m.category;
+            return '' +
+                '<div class="bg-white/5 rounded-lg p-4">' +
+                  '<div class="flex flex-wrap items-center gap-2 text-xs text-cream/50 mb-2">' +
+                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(dir) + '</span>' +
+                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(category) + '</span>' +
+                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(status) + '</span>' +
+                    '<span class="ml-auto">' + esc(m.created_at) + '</span>' +
+                    '<button data-del="' + esc(m.id) + '" class="text-red-300 hover:text-red-200 ml-2">删除</button>' +
+                  '</div>' +
+                  (m.title ? '<p class="text-sm font-medium mb-1">' + esc(m.title) + '</p>' : '') +
+                  '<pre class="text-sm text-cream/80 whitespace-pre-wrap break-words m-0">' + esc(m.content) + '</pre>' +
+                  (m.sender ? '<p class="text-xs text-cream/40 mt-2">来源：' + esc(m.sender) + '</p>' : '') +
+                '</div>';
+        }).join('');
+    }
+
+    function saveConfig() {
+        var items = [];
+        document.querySelectorAll('[data-key]').forEach(function (el) {
+            var key = el.getAttribute('data-key');
+            var type = el.getAttribute('data-type');
+            // 密码类（Token）留空表示不修改，避免把空值写回覆盖已有 Token
+            if (type === 'password' && !el.value) return;
+            var value;
+            if (type === 'bool') value = el.checked;
+            else if (type === 'int') value = parseInt(el.value, 10) || 0;
+            else value = el.value;
+            items.push({ key: key, value: value });
+        });
+        fetch('/admin/api/settings/save', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ items: items })
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data && data.success) {
+                Toast.success('配置已保存');
+                loadMessages();
+            } else {
+                Toast.error((data && data.message) || '保存失败');
+            }
+        })
+        .catch(function () { Toast.error('网络错误，请重试'); });
+    }
+
+    function sendTest() {
+        fetch('/admin/api/messages/test', { method: 'POST', credentials: 'same-origin' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data && data.success) {
+                    Toast.success(data.message || '测试消息已入队');
+                    loadMessages();
+                } else {
+                    Toast.error((data && data.message) || '发送失败');
+                }
+            })
+            .catch(function () { Toast.error('网络错误，请重试'); });
+    }
+
+    function genToken(btn) {
+        if (!confirm('生成新 Token 后旧 Token 立即失效，确定继续吗？')) return;
+        fetch('/admin/api/messages/token', { method: 'POST', credentials: 'same-origin' })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (!data || !data.success) throw new Error();
+                var input = btn.parentElement.querySelector('input[data-key="BOT_MESSAGE_TOKEN"]');
+                if (input) {
+                    // 展示明文便于复制到 AstrBot 配置；服务器已立即保存
+                    input.type = 'text';
+                    input.value = data.token;
+                }
+                Toast.success('新 Token 已生成并生效，请复制到机器人配置');
+            })
+            .catch(function () { Toast.error('生成失败，请重试'); });
+    }
+
+    document.getElementById('btn-refresh').addEventListener('click', loadMessages);
+    document.getElementById('btn-save').addEventListener('click', saveConfig);
+    document.getElementById('btn-test').addEventListener('click', sendTest);
+    document.getElementById('filter-direction').addEventListener('change', loadMessages);
+
+    document.querySelectorAll('[data-gen-token]').forEach(function (btn) {
+        btn.addEventListener('click', function () { genToken(btn); });
+    });
+
+    document.getElementById('message-list').addEventListener('click', function (e) {
+        var btn = e.target.closest('[data-del]');
+        if (!btn) return;
+        if (!confirm('确定删除这条消息吗？')) return;
+        fetch('/admin/api/messages/' + btn.getAttribute('data-del'), {
+            method: 'DELETE', credentials: 'same-origin'
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data && data.success) { Toast.success('已删除'); loadMessages(); }
+            else Toast.error((data && data.message) || '删除失败');
+        })
+        .catch(function () { Toast.error('网络错误，请重试'); });
+    });
+
+    document.getElementById('btn-clear-out').addEventListener('click', function () {
+        if (!confirm('确定清空所有已发送（官网 → 群）的消息记录吗？')) return;
+        fetch('/admin/api/messages/clear', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            credentials: 'same-origin',
+            body: JSON.stringify({ direction: 'out' })
+        })
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+            if (data && data.success) { Toast.success('已清空 ' + (data.deleted || 0) + ' 条'); loadMessages(); }
+            else Toast.error('清空失败');
+        })
+        .catch(function () { Toast.error('网络错误，请重试'); });
+    });
+
+    loadMessages();
+})();
+</script>
+{% endblock %}

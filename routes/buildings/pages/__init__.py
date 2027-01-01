@@ -17,7 +17,7 @@ from services.mail import notify_admins, review_pending as build_pending_html
 
 
 def _notify_admins_new_building(title, author_name):
-    """异步通知所有管理员有新公共建筑待审核（不阻塞请求）。"""
+    """通知所有管理员有新公共建筑待审核（邮件 + Bot 群消息，互不影响）。"""
     subject = f'[建筑审核] {author_name} 发布了「{title}」'
     body = (
         f'管理员您好，\n\n'
@@ -26,6 +26,9 @@ def _notify_admins_new_building(title, author_name):
     )
     html = build_pending_html(title, author_name, '一个公共建筑')
     notify_admins(subject, body, html)
+
+    from services.message_hub import notify_pending
+    notify_pending('pending_building', title, author_name, action='提交')
 
 
 def _render_building_page(my_mode=False, fav_mode=False):

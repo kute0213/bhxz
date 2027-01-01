@@ -1,0 +1,52 @@
+{
+  "enable": {
+    "type": "bool",
+    "description": "启用插件",
+    "default": true
+  },
+  "site_url": {
+    "type": "string",
+    "description": "官网地址（可只填 IP/域名，也可填完整 http(s) 地址）",
+    "default": "http://127.0.0.1:5000"
+  },
+  "site_port": {
+    "type": "int",
+    "description": "官网端口（site_url 未包含端口时使用）",
+    "default": 5000
+  },
+  "token": {
+    "type": "string",
+    "description": "认证 Token（与官网「系统设置 → 消息中心」中的 Bot 认证 Token 一致）",
+    "default": ""
+  },
+  "platform": {
+    "type": "string",
+    "description": "机器人平台适配器（用于拼装会话标识，如 aiocqhttp / telegram / qq_official）",
+    "default": "aiocqhttp"
+  },
+  "group_id": {
+    "type": "string",
+    "description": "推送目标群号",
+    "default": ""
+  },
+  "target_session": {
+    "type": "string",
+    "description": "可选：完整会话标识（如 aiocqhttp:GroupMessage:123456），填写后优先于群号",
+    "default": ""
+  },
+  "poll_interval": {
+    "type": "int",
+    "description": "拉取间隔（秒，最小 5）",
+    "default": 30
+  },
+  "upload_group_messages": {
+    "type": "bool",
+    "description": "把群消息上报回官网（预留功能，默认关闭）",
+    "default": false
+  },
+  "upload_ignore_prefix": {
+    "type": "string",
+    "description": "上报时忽略以这些前缀开头的消息（逗号分隔）",
+    "default": "/,#"
+  }
+}

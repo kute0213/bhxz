@@ -65,10 +65,20 @@ def _slugify(text):
 
 
 def _notify_admins_new_guide(title, author_name, is_edit=False):
-    """异步通知所有管理员有新指南提交（不阻塞请求）。"""
-    if not email_service.is_enabled():
-        return
+    """异步通知所有管理员有新指南提交（不阻塞请求）。
 
+    邮件与 Bot 群消息是两条独立通道：任意一条关闭都不影响另一条。
+    """
+    if email_service.is_enabled():
+        _send_guide_mail(title, author_name, is_edit)
+
+    from services.message_hub import notify_pending
+    notify_pending('pending_guide', title, author_name,
+                   action='修改' if is_edit else '提交')
+
+
+def _send_guide_mail(title, author_name, is_edit=False):
+    """向所有配置了邮箱的管理员发送指南待审核邮件。"""
     conn = get_db()
     try:
         admins = conn.execute(

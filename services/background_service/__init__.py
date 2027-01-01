@@ -235,6 +235,13 @@ def start_upload(user_id, username, upload_file, ip_address):
                 user_id=user_id, username=username, bg_id=bg_id,
                 ip_address=ip_address)
 
+            # 待审核群消息通知（Bot 通道关闭时内部自动跳过，不影响上传流程）
+            try:
+                from services.message_hub import notify_pending
+                notify_pending('pending_background', filename, username, action='上传')
+            except Exception:
+                pass
+
         except ValueError as exc:
             _fail_upload(task_id, str(exc))
             log_module('background', 'ERROR', 'BackgroundUpload', '背景图片上传失败',
