@@ -25,6 +25,7 @@
 - [11. 文档与 SEO 接口](#11-文档与-seo-接口)
 - [12. 管理后台接口](#12-管理后台接口)
 - [13. Bot 消息通道接口](#13-bot-消息通道接口)
+  - [13.0 分层结构](#130-分层结构)
   - [13.1 认证](#131-认证)
   - [13.2 统一消息协议 v2](#132-统一消息协议-v2)
   - [13.3 拉取待发送消息（官网 → 群）](#133-拉取待发送消息官网--群)
@@ -1532,6 +1533,19 @@
 
 官网与群机器人（`scripts/astrbot_plugin_bhxz_bridge/`）之间的唯一通道，用 `GET` / `POST` 区分方向，**不走 CSRF**。
 
+### 13.0 分层结构
+
+收发流程按职责分层，路由只做「鉴权 → 解析 → 分发 → 回复」：
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 协议层 | [services/message_hub/protocol/](../services/message_hub/protocol/) | `build_message` / `build_button` / `normalize` / `dumps` / `button_mode`，纯数据无框架依赖 |
+| 传输层 | [services/message_hub/transport/](../services/message_hub/transport/) | `parse_inbound`（入站解析）、`push`（入队）、`collect`（长轮询） |
+| 动作层 | [services/message_hub/actions/](../services/message_hub/actions/) | 注册表 `register` / `dispatch`、`review` 处理器、`runner` 进程内调用业务视图 |
+| 存储层 | [services/message_hub/store.py](../services/message_hub/store.py) | 独立 DuckDB 队列，仅供传输层与后台使用 |
+
+**扩展方式**：新增群内可执行动作 → 写一个 `handler(payload, operator) -> (ok, text)` 并 `@register('类型')`；新增待审核分类 → `register_category(category, label, switch=...)`，再补 `review.REVIEW_ACTIONS` 与邮件开关。
+
 ### 13.1 认证
 
 Token 与后台「系统设置 → 消息中心」的 `BOT_MESSAGE_TOKEN` 一致，二选一：
@@ -1653,11 +1667,12 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 
 `message` 即 13.2 的统一消息体；`content` / `title` 仅为兼容旧客户端保留。
 
-**发送端处理方式**（`scripts/astrbot_plugin_bhxz_bridge/protocol.py`）：
+**发送端处理方式**（`scripts/astrbot_plugin_bhxz_bridge/protocol.py` 与 `native.py`）：
 
 1. `render_text(message)` 渲染正文（`markdown` 类型直接发原文，`text` 类型发纯文本）。
 2. 对每个按钮调用 `button_mode(button)`：`supports_command=True` 且存在 `reply` → 用 `('reply', ...)`；否则 `url` 非空 → `('url', ...)`；都不可用 → 跳过。即**优先回复内容，回退链接**。
-3. 平台支持指令时，把 `reply.command` 作为可输入的机器指令渲染（例如 `/bhxz review pending_guide 42 approve`），用户回复该指令即可执行；不支持时发送 `url` 按钮或链接文本。
+3. **平台支持按钮时发原生按钮**：`native.build_action_rows()` 把按钮转成 AstrBot 的 `ActionRow` + `Button`（QQ 官方机器人渲染为内联键盘，KOOK / 钉钉 / 企业微信 / Telegram / Discord / Slack / Lark 等同理），点击后由 `@filter.button_action()` 回调直接执行动作；`fallback_text` 中同时写入 `/bhxz review ...` 指令。
+4. 平台不支持按钮（如 OneBot v11）时 AstrBot 自动降级为 `fallback_text` 文本，用户复制指令即可；组件不可用（旧版 AstrBot）时回退为纯文本指令 / 链接。
 
 ### 13.4 上报群消息与执行动作（群 → 官网）
 
@@ -1691,7 +1706,9 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 
 | `action.type` | `payload` | 官网内部调用 |
 | --- | --- | --- |
-| `review` | `category` / `item_id` / `decision` | 见 [services/message_hub/review.py](../services/message_hub/review.py) 的 `REVIEW_ACTIONS` |
+| `review` | `category` / `item_id` / `decision` | 见 [services/message_hub/actions/review.py](../services/message_hub/actions/review.py)，审核地址来自 [review.py](../services/message_hub/review.py) 的 `REVIEW_ACTIONS` |
+
+新增可执行动作：在 `services/message_hub/actions/` 里写 `handler(payload, operator) -> (ok, text)` 并用 `@register('类型')` 注册即可，路由与分发逻辑无需改动；未注册的类型返回「不支持的动作类型」，不会抛异常。
 
 - `is_admin` 为假：**不执行**，`reply_text` 返回「仅管理员可以执行该操作」，`meta.action_ok=false`。
 - `is_admin` 为真：执行并回填业务层结果（成功为「同意成功（pending_guide #42）」这类提示，失败为业务错误文本，如「指南不存在」）。

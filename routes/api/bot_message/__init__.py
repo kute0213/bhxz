@@ -18,30 +18,26 @@
        }
        返回：统一 JSON 消息体（执行结果文本 + meta）
 
-认证：``Authorization: Bearer <Token>`` 或 ``X-Bot-Token``。
-
-管理员身份由**发送端**判定（Token 即信任边界），官网不再查库；这样群管理
-名单、平台角色等判断逻辑集中在机器人侧，官网只负责执行。
+本路由只做「鉴权 → 解析 → 分发 → 回复」四步，具体流程都在
+``services.message_hub`` 的 transport / actions 层实现。
 """
 
 from flask import Blueprint, jsonify, request
 
 from services.message_hub import (
-    build_message,
+    MAX_WAIT_SECONDS,
+    collect,
     execute_action,
     is_enabled,
     normalize_message,
-    pull_pending,
+    parse_inbound,
     record_incoming,
     stats,
     verify_token,
 )
-from services.message_hub.spec import dumps
+from services.message_hub.protocol import dumps
 
 bot_message_bp = Blueprint('bot_message', __name__, url_prefix='/api/bot')
-
-# 长轮询上限（秒）：避免长期占用 Waitress 工作线程
-MAX_WAIT_SECONDS = 25
 
 
 def _extract_token():
@@ -54,30 +50,6 @@ def _extract_token():
 
 def _error(message, status):
     return jsonify({'success': False, 'message': message}), status
-
-
-def _as_bool(value):
-    if isinstance(value, bool):
-        return value
-    return str(value or '').strip().lower() in ('1', 'true', 'yes', 'y', 'on')
-
-
-def _collect(limit, wait_seconds):
-    """取待发送消息；wait_seconds > 0 时做长轮询，有新消息立即返回。"""
-    import time
-
-    if wait_seconds <= 0:
-        return pull_pending(limit)
-
-    deadline = time.monotonic() + min(wait_seconds, MAX_WAIT_SECONDS)
-    while True:
-        messages = pull_pending(limit)
-        if messages:
-            return messages
-        if time.monotonic() >= deadline:
-            return []
-        # 仅在“队列为空”时短暂让出 CPU，消息一产生就会立刻返回
-        time.sleep(0.4)
 
 
 @bot_message_bp.route('/messages', methods=['GET', 'POST'])
@@ -95,10 +67,10 @@ def bot_messages():
         except (TypeError, ValueError):
             limit = 20
         try:
-            wait_seconds = float(request.args.get('wait', 0) or 0)
+            wait_seconds = min(float(request.args.get('wait', 0) or 0), MAX_WAIT_SECONDS)
         except (TypeError, ValueError):
             wait_seconds = 0
-        messages = _collect(limit, wait_seconds)
+        messages = collect(limit, wait_seconds)
         # 每条消息统一转成 v2 JSON：{version, type, text, buttons, meta}
         for message in messages:
             message['message'] = normalize_message(
@@ -110,53 +82,34 @@ def bot_messages():
             'stats': stats(),
         })
 
-    data = request.get_json(silent=True) or {}
-    content = (data.get('content') or data.get('text') or '').strip()
-    action = data.get('action') if isinstance(data.get('action'), dict) else None
-
-    if not content and not action:
+    inbound = parse_inbound(request.get_json(silent=True) or {})
+    if inbound.is_empty:
         return _error('content 不能为空', 400)
-
-    # 管理员身份由发送端判定，官网直接信任
-    is_admin = _as_bool(data.get('is_admin'))
-    sender = (data.get('sender') or data.get('sender_id') or '')[:128]
-    sender_id = str(data.get('sender_id') or '')[:128]
-    username = str(data.get('username') or '')[:64]
-    group_id = str(data.get('group_id') or '')[:64]
-    meta = {
-        'is_admin': is_admin,
-        'sender': sender,
-        'sender_id': sender_id,
-        'username': username,
-        'group_id': group_id,
-        'system': False,
-    }
 
     # 落库一条入站消息（便于后台溯源，也记录动作结果）
     record_incoming(
-        content or f'[动作] {action.get("type") if action else ""}',
-        sender=sender,
-        channel=(data.get('channel') or 'group')[:32],
-        category=(data.get('category') or ('action' if action else 'notice'))[:32],
-        title=(data.get('title') or '')[:200],
-        payload=dumps(build_message(content, meta=meta)),
+        inbound.storage_text,
+        sender=inbound.sender,
+        channel=inbound.channel,
+        category=inbound.category,
+        title=inbound.title,
+        payload=dumps(inbound.reply('')),
     )
 
-    reply_text = ''
     action_ok = None
-    if action:
-        if not is_admin:
-            reply_text = '仅管理员可以执行该操作'
-            action_ok = False
+    reply_text = ''
+    if inbound.action:
+        if not inbound.is_admin:
+            # 管理员判定权在发送端：非管理员一律不执行
+            action_ok, reply_text = False, '仅管理员可以执行该操作'
         else:
-            action_ok, reply_text = execute_action(action, operator=sender or username)
-        meta['action_ok'] = action_ok
+            action_ok, reply_text = execute_action(
+                inbound.action, operator=inbound.sender or inbound.username)
 
-    reply = build_message(reply_text, meta=meta)
     return jsonify({
         'success': True,
-        'message': reply,
+        'message': inbound.reply(reply_text, action_ok=action_ok),
         # 兼容字段，推荐使用 message.meta
-        'is_admin': is_admin,
+        'is_admin': inbound.is_admin,
         'action_ok': action_ok,
     })

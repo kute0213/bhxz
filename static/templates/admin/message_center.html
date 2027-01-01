@@ -139,6 +139,18 @@
         return div.innerHTML;
     }
 
+    // 统一使用站点的自定义弹窗（CustomModal），不再调用浏览器原生 confirm
+    function askConfirm(message, trigger) {
+        if (typeof CustomModal === 'undefined') return Promise.resolve(window.confirm(message));
+        return CustomModal.confirm(message, {
+            title: '请确认',
+            type: 'warning',
+            confirmText: '确定',
+            cancelText: '取消',
+            trigger: trigger || null
+        });
+    }
+
     function listBox() { return document.getElementById('message-list'); }
 
     function loadMessages(reset) {
@@ -279,19 +291,21 @@
     }
 
     function genToken(btn) {
-        if (!confirm('生成新 Token 后旧 Token 立即失效，确定继续吗？')) return;
-        fetch('/admin/api/messages/token', { method: 'POST', credentials: 'same-origin' })
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-                if (!data || !data.success) throw new Error();
-                var input = btn.parentElement.querySelector('input[data-key="BOT_MESSAGE_TOKEN"]');
-                if (input) {
-                    input.type = 'text';
-                    input.value = data.token;
-                }
-                Toast.success('新 Token 已生成并生效，请复制到机器人配置');
-            })
-            .catch(function () { Toast.error('生成失败，请重试'); });
+        askConfirm('生成新 Token 后旧 Token 立即失效，确定继续吗？', btn).then(function (ok) {
+            if (!ok) return;
+            fetch('/admin/api/messages/token', { method: 'POST', credentials: 'same-origin' })
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    if (!data || !data.success) throw new Error();
+                    var input = btn.parentElement.querySelector('input[data-key="BOT_MESSAGE_TOKEN"]');
+                    if (input) {
+                        input.type = 'text';
+                        input.value = data.token;
+                    }
+                    Toast.success('新 Token 已生成并生效，请复制到机器人配置');
+                })
+                .catch(function () { Toast.error('生成失败，请重试'); });
+        });
     }
 
     function doReview(btn) {
@@ -301,31 +315,32 @@
         var useBody = btn.getAttribute('data-body') === '1';
         if (!url) return;
         var tip = action === 'approve' ? '确定同意这条申请吗？' : '确定驳回这条申请吗？';
-        if (!confirm(tip)) return;
+        askConfirm(tip, btn).then(function (ok) {
+            if (!ok) return;
+            btn.disabled = true;
+            var opts = { method: 'POST', credentials: 'same-origin' };
+            if (useBody) {
+                opts.headers = { 'Content-Type': 'application/json' };
+                opts.body = JSON.stringify({ action: action });
+            } else if (action === 'reject') {
+                opts.headers = { 'Content-Type': 'application/json' };
+                opts.body = JSON.stringify({ reason: '' });
+            }
 
-        btn.disabled = true;
-        var opts = { method: 'POST', credentials: 'same-origin' };
-        if (useBody) {
-            opts.headers = { 'Content-Type': 'application/json' };
-            opts.body = JSON.stringify({ action: action });
-        } else if (action === 'reject') {
-            opts.headers = { 'Content-Type': 'application/json' };
-            opts.body = JSON.stringify({ reason: '' });
-        }
-
-        fetch(url, opts)
-            .then(function (res) { return res.json(); })
-            .then(function (data) {
-                if (!data || data.success === false) {
-                    throw new Error((data && data.message) || '操作失败');
-                }
-                return fetch('/admin/api/messages/' + msgId + '/resolve',
-                             { method: 'POST', credentials: 'same-origin' })
-                    .then(function () { Toast.success(action === 'approve' ? '已同意' : '已驳回'); })
-                    .then(function () { loadMessages(true); });
-            })
-            .catch(function (err) { Toast.error(err.message || '操作失败'); })
-            .finally(function () { btn.disabled = false; });
+            fetch(url, opts)
+                .then(function (res) { return res.json(); })
+                .then(function (data) {
+                    if (!data || data.success === false) {
+                        throw new Error((data && data.message) || '操作失败');
+                    }
+                    return fetch('/admin/api/messages/' + msgId + '/resolve',
+                                 { method: 'POST', credentials: 'same-origin' })
+                        .then(function () { Toast.success(action === 'approve' ? '已同意' : '已驳回'); })
+                        .then(function () { loadMessages(true); });
+                })
+                .catch(function (err) { Toast.error(err.message || '操作失败'); })
+                .finally(function () { btn.disabled = false; });
+        });
     }
 
     document.getElementById('btn-refresh').addEventListener('click', function () { loadMessages(true); });
@@ -344,32 +359,37 @@
 
         var delBtn = e.target.closest('[data-del]');
         if (!delBtn) return;
-        if (!confirm('确定删除这条消息吗？')) return;
-        fetch('/admin/api/messages/' + delBtn.getAttribute('data-del'), {
-            method: 'DELETE', credentials: 'same-origin'
-        })
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-            if (data && data.success) { Toast.success('已删除'); loadMessages(true); }
-            else Toast.error((data && data.message) || '删除失败');
-        })
-        .catch(function () { Toast.error('网络错误，请重试'); });
+        askConfirm('确定删除这条消息吗？', delBtn).then(function (ok) {
+            if (!ok) return;
+            fetch('/admin/api/messages/' + delBtn.getAttribute('data-del'), {
+                method: 'DELETE', credentials: 'same-origin'
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data && data.success) { Toast.success('已删除'); loadMessages(true); }
+                else Toast.error((data && data.message) || '删除失败');
+            })
+            .catch(function () { Toast.error('网络错误，请重试'); });
+        });
     });
 
     document.getElementById('btn-clear-out').addEventListener('click', function () {
-        if (!confirm('确定清空所有已发送（官网 → 群）的消息记录吗？')) return;
-        fetch('/admin/api/messages/clear', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            credentials: 'same-origin',
-            body: JSON.stringify({ direction: 'out' })
-        })
-        .then(function (res) { return res.json(); })
-        .then(function (data) {
-            if (data && data.success) { Toast.success('已清空 ' + (data.deleted || 0) + ' 条'); loadMessages(true); }
-            else Toast.error('清空失败');
-        })
-        .catch(function () { Toast.error('网络错误，请重试'); });
+        var btn = this;
+        askConfirm('确定清空所有已发送（官网 → 群）的消息记录吗？', btn).then(function (ok) {
+            if (!ok) return;
+            fetch('/admin/api/messages/clear', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ direction: 'out' })
+            })
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (data && data.success) { Toast.success('已清空 ' + (data.deleted || 0) + ' 条'); loadMessages(true); }
+                else Toast.error('清空失败');
+            })
+            .catch(function () { Toast.error('网络错误，请重试'); });
+        });
     });
 
     loadMessages(true);

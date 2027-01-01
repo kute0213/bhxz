@@ -1,8 +1,8 @@
 name: astrbot_plugin_bhxz_bridge
 display_name: 滨海小镇官网消息桥
 short_desc: 拉取官网消息推送到群，并把管理员动作回传官网
-desc: 为「滨海小镇」官网提供群消息双向通道（协议 v2）：定时从官网 /api/bot/messages 拉取待发送消息，解析 JSON 后转成平台指令推送到群（按钮优先指令、回退链接）；群内管理员动作由插件判定身份后回传官网执行。
-version: v2.0.0
+desc: 为「滨海小镇」官网提供群消息双向通道（协议 v2）：定时从官网 /api/bot/messages 拉取待发送消息，解析 JSON 后按平台能力发送原生按钮（不支持时回退文字指令、再回退链接）；群内管理员动作由插件判定身份后回传官网执行。
+version: v2.1.0
 author: kute0213
 repo: https://github.com/kute0213/bhxz
 astrbot_version: ">=4.0.0"

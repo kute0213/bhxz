@@ -1,14 +1,17 @@
-"""消息中心 —— 官网与群机器人之间的消息通道。
+"""消息中心 —— 官网与群机器人之间的消息通道（协议 v2）。
 
-对外能力：
-  - enqueue / pull_pending / record_incoming / list_messages / delete_message / clear_messages
-  - notify_pending(category, title, author)：待审核内容推送（业务侧唯一入口）
-  - verify_token(token) / is_enabled() / site_base_url()：供 /api/bot/messages 鉴权使用
+分层
+----
+::
 
-设计原则：
-  - 官网只负责「入队 / 出队」，不直接连接 IM 平台；真正的发送由 AstrBot 插件完成
-  - 所有配置来自 config.py 的 SETTINGS_REGISTRY（管理后台可改、热生效）
-  - Token 使用 hmac.compare_digest 常量时间比较，避免时序攻击
+    protocol/   协议层：消息体 / 按钮的构建与归一（纯数据，无框架依赖）
+    transport/  传输层：入站解析（群 → 官网）、出站入队与长轮询（官网 → 群）
+    actions/    动作层：发送端回传动作的注册表与执行（进程内复用业务视图）
+    store.py    存储层：独立 DuckDB 队列
+    notify.py   业务入口：待审核内容推送
+    review.py   审核地址模板（后台与动作层共享）
+
+对外只暴露本文件中的名字；业务代码禁止直接读写 ``store``。
 """
 
 import hmac
@@ -16,6 +19,17 @@ import secrets
 
 from config import get_config_value
 
+from .actions import dispatch as execute_action
+from .actions import execute_review, register as register_action
+from .notify import CATEGORY_LABELS, notify_pending, register_category
+from .protocol import (
+    VERSION as PROTOCOL_VERSION,
+    build_button,
+    button_mode,
+    dumps as dumps_message,
+    normalize as normalize_message,
+)
+from .review import REVIEW_ACTIONS, review_target
 from .store import (
     DIR_IN,
     DIR_OUT,
@@ -34,26 +48,33 @@ from .store import (
     record_incoming,
     stats,
 )
-from .actions import execute as execute_action, execute_review
-from .notify import CATEGORY_LABELS, notify_pending
-from .review import REVIEW_ACTIONS, review_target
-from .spec import (
-    build_button,
-    build_message,
-    dumps as dumps_message,
-    normalize as normalize_message,
+from .transport import (
+    MAX_WAIT_SECONDS,
+    InboundMessage,
+    collect,
+    parse_inbound,
+    push,
 )
 
 __all__ = [
+    # 协议
+    'PROTOCOL_VERSION', 'build_button', 'button_mode', 'normalize_message',
+    'dumps_message',
+    # 传输
+    'InboundMessage', 'parse_inbound', 'push', 'collect', 'MAX_WAIT_SECONDS',
+    # 存储
     'DIR_IN', 'DIR_OUT', 'STATUS_PENDING', 'STATUS_SENT', 'STATUS_RECEIVED',
-    'STATUS_FAILED', 'CATEGORY_LABELS',
-    'enqueue', 'pull_pending', 'record_incoming', 'list_messages',
-    'count_messages', 'delete_message', 'clear_messages', 'stats',
-    'mark_resolved', 'cleanup_expired', 'notify_pending', 'verify_token', 'is_enabled',
-    'site_base_url', 'get_token', 'generate_token',
+    'STATUS_FAILED', 'enqueue', 'pull_pending', 'record_incoming',
+    'list_messages', 'count_messages', 'delete_message', 'clear_messages',
+    'stats', 'mark_resolved', 'cleanup_expired',
+    # 通知与审核
+    'CATEGORY_LABELS', 'notify_pending', 'register_category',
     'REVIEW_ACTIONS', 'review_target',
-    'build_button', 'build_message', 'dumps_message', 'normalize_message',
-    'execute_action', 'execute_review',
+    # 动作
+    'execute_action', 'execute_review', 'register_action',
+    # 鉴权
+    'verify_token', 'is_enabled', 'get_token', 'generate_token',
+    'site_base_url',
 ]
 
 

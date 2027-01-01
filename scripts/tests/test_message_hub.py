@@ -468,3 +468,133 @@ def test_action_executes_review_in_process():
         conn.execute("DELETE FROM music WHERE id = ?", (music_id,))
         conn.commit()
         conn.close()
+
+
+def test_inbound_parse_normalizes_fields():
+    """入站解析统一处理别名、布尔值、长度与缺省分类。"""
+    from services.message_hub import parse_inbound
+
+    inbound = parse_inbound({
+        'text': '  群里的话  ',
+        'sender_id': '10086',
+        'is_admin': 'true',
+        'group_id': 123456,
+    })
+    assert inbound.content == '群里的话'
+    assert inbound.sender == '10086'
+    assert inbound.is_admin is True
+    assert inbound.group_id == '123456'
+    assert inbound.category == 'notice'
+    assert inbound.meta()['is_admin'] is True
+    assert inbound.reply('').get('version') == 2
+
+    action_only = parse_inbound({'action': {'type': 'review', 'payload': {}}})
+    assert action_only.is_empty is False
+    assert action_only.category == 'action'
+    assert action_only.storage_text == '[动作] review'
+
+    blank = parse_inbound({})
+    assert blank.is_empty is True
+
+
+def test_outbound_push_serializes_v2(bot_env):
+    """出站消息统一序列化成 v2 并可从队列拉取。"""
+    from services.message_hub import normalize_message, push
+    from services.message_hub.store import clear_messages, pull_pending
+
+    clear_messages()
+    push('正文', title='标题', category='notice',
+         meta={'system': True},
+         buttons=[{'label': '同意', 'reply': {'command': '/x'}, 'url': 'https://e'}])
+
+    rows = pull_pending(5)
+    assert len(rows) == 1
+    body = normalize_message(rows[0]['payload'], rows[0]['content'])
+    assert body['version'] == 2
+    assert body['text'] == '正文'
+    assert body['buttons'][0]['label'] == '同意'
+    assert body['meta']['system'] is True
+    clear_messages()
+
+
+def test_button_mode_prefers_reply_then_url():
+    """按钮落地顺序：回复内容 → 链接 → 跳过。"""
+    from services.message_hub import button_mode
+
+    both = {'label': '同意', 'reply': {'command': '/x', 'action': {}}, 'url': 'https://e'}
+    assert button_mode(both)[0] == 'reply'
+    assert button_mode(both, supports_command=False) == ('url', 'https://e')
+
+    url_only = {'label': '前往', 'reply': None, 'url': 'https://e'}
+    assert button_mode(url_only) == ('url', 'https://e')
+    assert button_mode({'label': '空', 'reply': None, 'url': ''}) == ('none', None)
+
+
+def test_custom_action_can_be_registered(bot_env):
+    """动作层是注册表：新增动作不需要改路由。"""
+    from services.message_hub import execute_action, register_action
+
+    @register_action('echo-test')
+    def _echo(payload, operator=''):
+        return True, f"pong:{payload.get('value')}:{operator}"
+
+    ok, text = execute_action(
+        {'type': 'echo-test', 'payload': {'value': 1}}, operator='群友')
+    assert ok is True
+    assert text == 'pong:1:群友'
+
+
+def test_plugin_native_buttons_use_action_row():
+    """插件把协议按钮转成平台原生按钮，并把指令写进 fallback_text。"""
+
+    class FakeButton:
+        class Style:
+            DEFAULT = 'default'
+            PRIMARY = 'primary'
+            DANGER = 'danger'
+
+        class CallbackAction:
+            def __init__(self, data):
+                self.data = data
+
+        class UrlAction:
+            def __init__(self, url):
+                self.url = url
+
+        def __init__(self, id, label, action, style):
+            self.id = id
+            self.label = label
+            self.action = action
+            self.style = style
+
+    class FakeActionRow:
+        def __init__(self, buttons, fallback_text=None):
+            self.buttons = buttons
+            self.fallback_text = fallback_text
+
+    module = _load_plugin_module('native')
+    module.Button = FakeButton
+    module.ActionRow = FakeActionRow
+
+    message = {
+        'text': '正文',
+        'buttons': [
+            {'id': 'approve', 'label': '同意', 'style': 'primary',
+             'reply': {'command': '/bhxz review pending_guide 42 approve',
+                       'action': {'type': 'review'}},
+             'url': 'https://site/admin/messages'},
+            {'id': 'site', 'label': '后台', 'style': 'secondary',
+             'reply': None, 'url': 'https://site/admin/messages'},
+        ],
+    }
+    rows = module.build_action_rows(message)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.buttons[0].action.data['command'].startswith('/bhxz review ')
+    assert row.buttons[0].style == 'primary'
+    assert row.buttons[1].action.url == 'https://site/admin/messages'
+    assert '/bhxz review pending_guide 42 approve' in row.fallback_text
+
+    module.Button = None
+    module.ActionRow = None
+    assert module.build_action_rows(message) == []

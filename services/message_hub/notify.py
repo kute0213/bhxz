@@ -3,14 +3,20 @@
 业务侧只需要调用 ``notify_pending(category, title, author)``：
 内部的开关判断、文案拼装、入队都在这里完成，调用方不需要关心配置细节。
 
-当前已接入的场景：指南、大喇叭音频、公共建筑、背景图片。
-后续新增审核类型时，在 ``CATEGORY_LABELS`` 里补一行即可。
+扩展新分类
+----------
+::
+
+    from services.message_hub import register_category
+    register_category('pending_mod', '模组介绍', switch='BOT_NOTIFY_MOD')
+
+再在 ``services.mail`` 里补邮件开关、在 ``review.py`` 补审核地址即可。
 """
 
 from core.system.logger import log_module
 
-from .spec import build_button, build_message, dumps
-from .store import enqueue
+from .protocol import build_button
+from .transport import push
 
 # 分类 → 中文名称（同时用于群消息标题与后台展示）
 CATEGORY_LABELS = {
@@ -33,6 +39,17 @@ CATEGORY_SWITCHES = {
 }
 
 
+def register_category(category, label, switch=None):
+    """注册一个待审核分类（幂等，供业务模块扩展）。"""
+    category = str(category or '').strip()
+    if not category:
+        raise ValueError('分类标识不能为空')
+    CATEGORY_LABELS[category] = str(label or category)
+    if switch:
+        CATEGORY_SWITCHES[category] = str(switch)
+    return category
+
+
 def _flag(key, default=True):
     try:
         from config import get_config_value
@@ -51,6 +68,33 @@ def bot_enabled_for(category):
     if switch and not _flag(switch, True):
         return False
     return True
+
+
+def build_review_buttons(category, item_id):
+    """构造「同意 / 驳回」按钮（reply 指令优先，url 链接回退）。"""
+    if not item_id:
+        return []
+    buttons = []
+    for decision, label_text, style in (
+        ('approve', '同意', 'primary'),
+        ('reject', '驳回', 'danger'),
+    ):
+        buttons.append(build_button(
+            label_text,
+            command=f'/bhxz review {category} {item_id} {decision}',
+            action={
+                'type': 'review',
+                'payload': {
+                    'category': category,
+                    'item_id': int(item_id),
+                    'decision': decision,
+                },
+            },
+            url=f'{_site_url()}/admin/messages',
+            style=style,
+            button_id=decision,
+        ))
+    return buttons
 
 
 def notify_pending(category, title, author, action='提交', extra=None, item_id=None):
@@ -86,37 +130,13 @@ def notify_pending(category, title, author, action='提交', extra=None, item_id
     if extra:
         payload.update(extra)
 
-    # 统一消息体 v2：文本 + 双套按钮（reply 指令 / url 链接）+ meta
-    # 发送端优先使用 reply.command 在本平台执行，平台不支持时回退 url。
-    buttons = []
-    if item_id:
-        for decision, label_text, style in (
-            ('approve', '同意', 'primary'),
-            ('reject', '驳回', 'danger'),
-        ):
-            buttons.append(build_button(
-                label_text,
-                command=f'/bhxz review {category} {item_id} {decision}',
-                action={
-                    'type': 'review',
-                    'payload': {
-                        'category': category,
-                        'item_id': int(item_id),
-                        'decision': decision,
-                    },
-                },
-                url=f'{_site_url()}/admin/messages',
-                style=style,
-                button_id=decision,
-            ))
-
-    message = build_message(content, buttons=buttons, meta=payload)
     try:
-        return enqueue(
+        return push(
             content,
             title=f'[待审核] {label}',
             category=category,
-            payload=dumps(message),
+            meta=payload,
+            buttons=build_review_buttons(category, item_id),
         )
     except Exception as e:
         log_module('message_hub', 'ERROR', 'Notify', f'待审核群消息推送失败: {e}')

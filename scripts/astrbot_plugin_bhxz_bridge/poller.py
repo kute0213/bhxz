@@ -1,7 +1,7 @@
 """长轮询任务：拉取官网待发消息并交给平台发送。
 
 发送端对每条消息的处理流程：
-    拉取 → protocol.normalize → render_text（按钮优先指令、回退链接）→ 平台发送
+    拉取 → protocol.normalize → 交给发送函数（原生按钮 / 文本指令 / 链接）
 """
 
 import asyncio
@@ -11,11 +11,12 @@ class MessagePoller:
     """把官网消息持续推送到群的独立任务。"""
 
     def __init__(self, client, send_func, logger, supports_command=True,
-                 interval=10, limit=20):
+                 native_buttons=True, interval=10, limit=20):
         self.client = client
-        self.send_func = send_func              # async (text) -> None
+        self.send_func = send_func              # async (message:dict) -> bool
         self.logger = logger
         self.supports_command = supports_command
+        self.native_buttons = native_buttons
         self.interval = max(3, int(interval or 10))
         self.limit = limit
         self._task = None
@@ -48,22 +49,23 @@ class MessagePoller:
 
     async def poll_once(self):
         try:
-            from .protocol import normalize, render_text
+            from .protocol import normalize
         except ImportError:  # 以脚本方式加载时走绝对导入
-            from protocol import normalize, render_text
+            from protocol import normalize
 
         wait = max(0, min(self.interval - 1, 25))
         messages = await self.client.pull(limit=self.limit, wait=wait)
         for item in messages:
             message = normalize(item.get('message'), item.get('content') or '')
-            text = render_text(message, supports_command=self.supports_command)
-            if not text.strip():
+            has_body = bool(str(message.get('text') or '').strip() or message.get('buttons'))
+            if not has_body:
                 continue
             try:
-                await self.send_func(text)
+                await self.send_func(message)
                 self.logger.info(
                     f"[bhxz] 已推送消息 {item.get('id')}"
                     f"（分类 {message['meta'].get('category') or 'notice'}）"
                 )
             except Exception as exc:
                 self.logger.error(f"[bhxz] 推送消息 {item.get('id')} 失败: {exc}")
+

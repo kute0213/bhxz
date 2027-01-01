@@ -21,20 +21,16 @@ from astrbot.api import logger
 from astrbot.api.event import filter, AstrMessageEvent
 from astrbot.api.star import Context, Star, register
 
-try:  # 不同小版本导出位置略有差异，做兼容导入
-    from astrbot.api.message_components import MessageChain, Plain
-except Exception:  # pragma: no cover
-    from astrbot.api.event import MessageChain  # type: ignore
-    from astrbot.api.message_components import Plain  # type: ignore
-
 try:
     from .admin import AdminResolver, sender_id_of
     from .client import SiteClient
+    from .native import build_message_chain
     from .poller import MessagePoller
     from .protocol import normalize, parse_review_command, render_text
 except ImportError:  # 以脚本方式加载时走绝对导入
     from admin import AdminResolver, sender_id_of
     from client import SiteClient
+    from native import build_message_chain
     from poller import MessagePoller
     from protocol import normalize, parse_review_command, render_text
 
@@ -120,9 +116,10 @@ class BhxzBridge(Star):
         )
         self.poller = MessagePoller(
             self.client,
-            self._send_text,
+            self._send_message,
             logger,
             supports_command=bool(self.config.get('supports_command', True)),
+            native_buttons=bool(self.config.get('native_buttons', True)),
             interval=int(self.config.get('poll_interval') or 10),
         )
         self.poller.start()
@@ -142,9 +139,15 @@ class BhxzBridge(Star):
     # ------------------------------------------------------------------
     # 平台发送
     # ------------------------------------------------------------------
-    async def _send_text(self, text):
-        session = _build_session(self.config)
-        await self.context.send_message(session, MessageChain([Plain(text)]))
+    async def _send_message(self, message):
+        """把一条协议消息发到群里：原生按钮优先，文本指令 / 链接回退。"""
+        chain, native = build_message_chain(
+            message,
+            supports_command=bool(self.config.get('supports_command', True)),
+            native_buttons=bool(self.config.get('native_buttons', True)),
+        )
+        await self.context.send_message(_build_session(self.config), chain)
+        return native
 
     # ------------------------------------------------------------------
     # 指令：/bhxz status | /bhxz review <category> <id> <approve|reject>
@@ -163,23 +166,44 @@ class BhxzBridge(Star):
             f'滨海小镇消息桥 v2\n官网：{self.client.base_url if self.client else "-"}\n'
             f'目标会话：{targets}\n'
             f'长轮询：{max(3, int(self.config.get("poll_interval") or 10))} 秒（有新消息立即返回）\n'
+            f'原生按钮：{"开启" if self.config.get("native_buttons", True) else "关闭"}\n'
             f'管理员判定：{"平台权限 + 名单" if self.config.get("trust_platform_admin", True) else "仅名单"}'
         )
 
     async def _handle_review(self, event, args):
-        """处理按钮指令：先判定管理员，再回传官网执行。"""
+        """处理文本指令：先判定管理员，再回传官网执行。"""
         action = parse_review_command(args)
         if not action:
             return '用法：/bhxz review <分类> <编号> <approve|reject>'
+        return await self._submit_action(event, action, content=event.message_str or '')
+
+    # ------------------------------------------------------------------
+    # 原生按钮回调（QQ 官方 / KOOK / 钉钉等支持按钮的平台）
+    # ------------------------------------------------------------------
+    @filter.button_action()
+    async def on_button_action(self, event: AstrMessageEvent):
+        """按钮点击 → 发送端判定身份 → 回传官网执行 → 把结果显示给点击者。"""
+        getter = getattr(event, 'get_button_interaction', None)
+        interaction = getter() if callable(getter) else None
+        data = interaction.data if interaction and isinstance(interaction.data, dict) else {}
+        action = data.get('action') if isinstance(data.get('action'), dict) else None
+        if not action:
+            return
+        text = await self._submit_action(
+            event, action, content=str(data.get('command') or data.get('label') or ''))
+        if text:
+            yield event.plain_result(text)
+
+    async def _submit_action(self, event, action, content=''):
+        """统一的动作提交：判定管理员 → 回传官网 → 返回可读结果。"""
         if not self.client:
             return '消息通道未启动，请检查插件配置'
-
         if not self.admin.is_admin(event):
             return '仅管理员可以执行该操作'
 
         try:
             reply = await self.client.report(
-                content=event.message_str or '',
+                content=content,
                 sender=_sender_name(event),
                 sender_id=sender_id_of(event),
                 group_id=str(self.config.get('group_id') or ''),

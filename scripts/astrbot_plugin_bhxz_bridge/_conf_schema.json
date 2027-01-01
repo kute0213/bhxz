@@ -44,6 +44,11 @@
     "description": "平台是否支持以指令形式呈现按钮（关闭则按钮一律回退为链接）",
     "default": true
   },
+  "native_buttons": {
+    "type": "bool",
+    "description": "支持按钮的平台（QQ 官方 / KOOK / 钉钉等）发送原生按钮，不支持时自动回退为文字指令",
+    "default": true
+  },
   "trust_platform_admin": {
     "type": "bool",
     "description": "信任平台自带的管理员标识（群主/管理员等）",
