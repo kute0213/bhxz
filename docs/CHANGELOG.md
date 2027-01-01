@@ -51,6 +51,7 @@
 
 ### 修复
 
+* **群内「一键同意 / 驳回」报「审核执行失败」**（`services/message_hub/actions.py`）：执行层原来用 `from app import app` 取应用实例。以 `python app.py` 启动时入口模块是 `__main__`，`sys.modules` 里没有 `app`，这句会把整个 `app.py` **重新执行一遍**——第二个 Flask 实例、第二套后台任务全部再初始化，其中重复打开 DuckDB 会因文件锁冲突直接抛错，群内审核因此只能返回「审核执行失败，请到后台处理」（还伴随 1 秒多延迟）。现在改为优先复用当前请求的应用上下文（`current_app`），其次在已加载模块里找现成实例，绝不触发二次导入；同时内部调用前清掉可能被缓存成 `None` 的 `g._current_user`，失败时回传具体异常类型与原因，并写入完整 traceback 到模块日志。
 * **注册页「发送验证码」点击无反应**（`static/js/core/base.js`）：`CaptchaModal` 在模块作用域缓存了 `#captcha-modal` 及其子元素。从没有验证码弹窗的页面（如首页）软导航到注册页时，`CaptchaModal` 早已被降级成空函数；即便先有弹窗，`#page-captcha` 被替换后缓存的引用也全部失效。现在改为每次调用重新查询 DOM，并在 `show()` 时用 `dataset.captchaBound` 按需绑定事件，注册、找回密码等所有使用图形验证码的页面都恢复可用。
 * **`#page-scripts` 内联脚本在软导航后不执行**（`static/js/core/soft-nav.js`）：`loadPageComponents()` 原来只处理 `script[src]`，而 `#page-scripts` 是常驻容器不会重建，内联脚本因此只在首次加载时执行。现在外部与内联脚本都会在每次切页后重新执行，避免后续新增页面组件静默失效。
 * **Feature-Policy 与 Permissions-Policy 冲突告警**（`core/middleware.py`）：两个标头同时声明 `microphone` 时浏览器会提示「Values defined in Permissions-Policy header will be used」。现在只下发 `Permissions-Policy`（全站放行本域麦克风供直播录音），并主动移除可能存在的 `Feature-Policy`；删除不再使用的 `LIVE_MIC_FEATURE_POLICY` / `LIVE_MIC_PERMISSIONS_POLICY` 与 `_is_live_path()`，避免直播页与非直播页策略重复维护。

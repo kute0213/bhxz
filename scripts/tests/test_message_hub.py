@@ -410,3 +410,61 @@ def test_unknown_action_returns_message(client, bot_env):
     assert data['success'] is True
     assert data['message']['meta']['action_ok'] is False
     assert '不支持的动作' in data['message']['text']
+
+
+def test_actions_reuse_running_app():
+    """动作执行层必须复用运行中的应用实例，不能在 python app.py 下二次导入。
+
+    以 ``python app.py`` 启动时入口模块是 ``__main__``，``from app import app``
+    会把整个 app.py 重新执行一遍（第二个 Flask 实例 + 第二套后台任务），
+    进而让群内审核报「审核执行失败」。
+    """
+    import re
+    from services.message_hub import actions
+
+    source = open(actions.__file__, encoding='utf-8').read()
+    assert not re.search(r'(?m)^\s*from app import', source)
+    assert not re.search(r'(?m)^\s*import app\b', source)
+
+    with app_module.app.app_context():
+        assert actions._running_app() is app_module.app
+
+
+def test_action_executes_review_in_process():
+    """管理员动作在进程内调用业务视图，真实改动业务数据。"""
+    from core.db import get_db
+    from services.message_hub.actions import execute_review
+
+    conn = get_db()
+    admin = conn.execute(
+        "SELECT id, username FROM users WHERE is_admin = 1 ORDER BY id LIMIT 1"
+    ).fetchone()
+    if not admin:
+        conn.close()
+        pytest.skip('测试库中没有管理员账号')
+    music_id = 987654399
+    conn.execute(
+        "INSERT INTO music (id, user_id, username, title, file_path, status,"
+        " created_at, tags) VALUES (?,?,?,?,?,?,datetime('now'),'')",
+        (music_id, admin['id'], admin['username'], '动作执行测试',
+         'uploads/music/none.mp3', 1),
+    )
+    conn.commit()
+    conn.close()
+
+    try:
+        success, text = execute_review('pending_music', music_id, 'approve')
+        assert success is True
+        assert '同意成功' in text
+
+        conn = get_db()
+        status = conn.execute(
+            "SELECT status FROM music WHERE id = ?", (music_id,)
+        ).fetchone()['status']
+        conn.close()
+        assert status == 2
+    finally:
+        conn = get_db()
+        conn.execute("DELETE FROM music WHERE id = ?", (music_id,))
+        conn.commit()
+        conn.close()

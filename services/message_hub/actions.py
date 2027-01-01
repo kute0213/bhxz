@@ -12,7 +12,9 @@
 这样 RCON 生成假人、白名单开通、通知作者等副作用全部保持一致。
 """
 
-from flask import session
+import traceback
+
+from flask import g, has_app_context, session
 
 from core.system.logger import log_module
 
@@ -37,9 +39,32 @@ def _resolve_admin_id():
         return None
 
 
+def _running_app():
+    """取当前运行中的 Flask 应用实例。
+
+    不能用 ``from app import app``：以 ``python app.py`` 启动时入口模块是
+    ``__main__``，``sys.modules`` 里没有 ``app``，这句会**把整个 app.py 重新
+    导入一遍**——第二个 Flask 实例、第二套后台任务全部再初始化一次，动作执行
+    因此变慢甚至直接抛错。这里优先复用当前应用上下文，其次在已加载的模块里
+    找现成的实例，绝不触发二次导入。
+    """
+    from flask import Flask, current_app
+
+    if has_app_context():
+        return current_app._get_current_object()
+
+    import sys
+    for name in ('__main__', 'app'):
+        module = sys.modules.get(name)
+        candidate = getattr(module, 'app', None) if module else None
+        if isinstance(candidate, Flask):
+            return candidate
+    raise RuntimeError('找不到运行中的 Flask 应用实例')
+
+
 def _match_endpoint(path):
     """按 URL 反查视图函数与路径参数。"""
-    from app import app as flask_app
+    flask_app = _running_app()
     adapter = flask_app.url_map.bind('localhost')
     endpoint, args = adapter.match(path, method='POST')
     return flask_app, flask_app.view_functions[endpoint], args
@@ -51,6 +76,9 @@ def _call_view(admin_id, path, body):
     headers = {'X-Requested-With': 'XMLHttpRequest'}
     with flask_app.test_request_context(path, method='POST', json=body, headers=headers):
         session['user_id'] = admin_id
+        # 外层请求（/api/bot/messages）与本请求共享同一个 g，先清掉可能被
+        # 缓存成 None 的当前用户，避免 admin_required 误判为未登录
+        g.pop('_current_user', None)
         result = view(**args)
 
     status = 200
@@ -90,8 +118,9 @@ def execute_review(category, item_id, decision, operator=''):
         success, payload = _call_view(admin_id, path, body)
     except Exception as e:
         log_module('message_hub', 'ERROR', 'Actions',
-                   f'执行审核动作失败 {category}#{item_id}: {e}')
-        return False, '审核执行失败，请到后台处理'
+                   f'执行审核动作失败 {category}#{item_id}: '
+                   f'{type(e).__name__}: {e}\n{traceback.format_exc()}')
+        return False, f'审核执行失败：{type(e).__name__}: {e}'
 
     label = '同意' if decision == 'approve' else '驳回'
     log_module('message_hub', 'INFO', 'Actions',
