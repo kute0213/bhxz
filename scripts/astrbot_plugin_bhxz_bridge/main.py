@@ -75,6 +75,8 @@ class BhxzBridge(Star):
         self._task = None
         self._session = None
         self._sent_guard = {}
+        # 官网回复的管理员判定缓存：umo -> bool，供指令鉴权使用
+        self._admin_cache = {}
 
     # ------------------------------------------------------------------
     # 生命周期
@@ -157,12 +159,29 @@ class BhxzBridge(Star):
 
         session = _build_session(self.config)
         for item in messages:
-            text = str(item.get('content') or '').strip()
-            if not text:
+            # 官网统一返回 JSON 消息体：{version, type, text, buttons, meta}
+            body = item.get('message') or {}
+            text = (body.get('text') or item.get('content') or '').strip()
+            buttons = body.get('buttons') or []
+            meta = body.get('meta') or {}
+            if not text and not buttons:
                 continue
+
+            lines = [text] if text else []
+            for button in buttons:
+                label = button.get('label') or ''
+                if button.get('action') == 'command':
+                    lines.append(f'[{label}] {button.get("value") or ""}'.strip())
+                else:
+                    lines.append(f'[{label}] {button.get("url") or ""}'.strip())
+            plain = '\n'.join(line for line in lines if line)
+
             try:
-                await self.context.send_message(session, MessageChain([Plain(text)]))
-                logger.info(f'[{PLUGIN_NAME}] 已推送消息 {item.get("id")}')
+                await self.context.send_message(session, MessageChain([Plain(plain)]))
+                logger.info(
+                    f'[{PLUGIN_NAME}] 已推送消息 {item.get("id")}'
+                    f'（分类 {meta.get("category") or "notice"}）'
+                )
             except Exception as exc:
                 logger.error(f'[{PLUGIN_NAME}] 推送消息 {item.get("id")} 失败: {exc}')
 
@@ -204,8 +223,26 @@ class BhxzBridge(Star):
             ) as resp:
                 if resp.status not in (200, 201):
                     logger.warning(f'[{PLUGIN_NAME}] 上报群消息失败，HTTP {resp.status}')
+                    return
+                data = await resp.json(content_type=None)
+
+            # 官网回复统一 JSON：meta.is_admin 决定是否执行该用户的指令
+            reply = (data or {}).get('message') or {}
+            meta = reply.get('meta') or {}
+            is_admin = bool(meta.get('is_admin'))
+            self._admin_cache[event.unified_msg_origin] = is_admin
+            logger.info(
+                f'[{PLUGIN_NAME}] 上报成功，用户 {meta.get("username") or "-"} '
+                f'is_admin={is_admin}'
+            )
+            if reply.get('text'):
+                return reply['text']
         except Exception as exc:
             logger.warning(f'[{PLUGIN_NAME}] 上报群消息异常: {exc}')
+
+    def is_admin(self, unified_msg_origin):
+        """最近一次上报后，官网判定该会话用户是否为管理员。"""
+        return bool(self._admin_cache.get(unified_msg_origin))
 
     # ------------------------------------------------------------------
     # 指令：手动查看通道状态

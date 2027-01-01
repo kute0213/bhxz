@@ -1542,7 +1542,49 @@ Token 与后台「系统设置 → 消息中心」的 `BOT_MESSAGE_TOKEN` 一致
 
 Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 → 生成」会生成 64 位十六进制 Token，保存后旧 Token 立即失效。
 
-### 13.2 拉取待发送消息（官网 → 群）
+### 13.2 统一消息体规范
+
+**所有消息（拉取到的通知、上报后的回复）都是同一个 JSON 结构**，发送端只解析这一种格式：
+
+```json
+{
+  "version": 1,
+  "type": "text",
+  "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
+  "buttons": [
+    {
+      "id": "review",
+      "label": "前往审核",
+      "action": "url",
+      "url": "https://example.com/admin/messages",
+      "value": "",
+      "style": "primary"
+    }
+  ],
+  "meta": {
+    "is_admin": false,
+    "user_exists": false,
+    "username": "",
+    "category": "pending_guide",
+    "item_id": 42,
+    "system": true
+  }
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `version` | 规范版本，当前固定为 `1` |
+| `type` | `text` / `markdown` / `card` |
+| `text` | 纯文本内容，任何平台都能直接发送 |
+| `buttons` | 按钮数组；`action=url` 用 `url`，`action=command` 用 `value`；不支持按钮的平台可降级为文本 |
+| `meta.is_admin` | **该消息对应的用户是否为官网管理员**，发送端据此决定是否执行指令 |
+| `meta.user_exists` | 官网是否存在该账号 |
+| `meta.category` / `meta.item_id` | 业务分类与待审核内容 ID |
+
+历史消息的 `payload` 若是旧格式，服务端会自动归一（旧字段并入 `meta`），不会返回非 JSON 内容。
+
+### 13.3 拉取待发送消息（官网 → 群）
 
 `GET /api/bot/messages?limit=20&wait=0`
 
@@ -1566,15 +1608,24 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
       "category": "pending_guide",
       "title": "[待审核] 服务器指南",
       "content": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
-      "payload": "{\"category\": \"pending_guide\", \"title\": \"新手入门\", \"author\": \"张三\", \"action\": \"提交\"}",
-      "created_at": "2027-01-01 12:00:00"
+      "created_at": "2027-01-01 12:00:00",
+      "message": {
+        "version": 1,
+        "type": "text",
+        "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
+        "buttons": [{"id": "review", "label": "前往审核", "action": "url",
+                     "url": "https://example.com/admin/messages", "value": "", "style": "primary"}],
+        "meta": {"is_admin": false, "system": true, "category": "pending_guide", "item_id": 42}
+      }
     }
   ],
   "stats": {"pending": 0, "sent": 1, "received": 0, "out": 1, "in": 0}
 }
 ```
 
-### 13.3 上报群消息（群 → 官网，预留）
+`message` 即 13.2 的统一消息体；`content` / `title` 仅为兼容旧客户端保留。
+
+### 13.4 上报群消息（群 → 官网，预留）
 
 `POST /api/bot/messages`
 
@@ -1591,20 +1642,33 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 
 `content` 必填，其余可选。消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看。
 
-响应会附带发送者的官网身份，机器人可据此决定是否放行管理指令：
+响应会附带发送者的官网身份（同样使用统一 JSON），机器人可据此决定是否执行该用户的指令：
 
 ```json
-{"success": true, "id": 1234567890123456, "is_admin": true, "user_exists": true}
+{
+  "success": true,
+  "id": 1234567890123456,
+  "message": {
+    "version": 1,
+    "type": "text",
+    "text": "",
+    "buttons": [],
+    "meta": {"is_admin": true, "user_exists": true, "username": "admin", "system": false}
+  },
+  "is_admin": true,
+  "user_exists": true
+}
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `is_admin` | 该账号是否为官网管理员（`username` / `user_id` 查不到时为 `false`） |
-| `user_exists` | 官网是否存在该账号 |
+| `message.meta.is_admin` | **该用户是否为官网管理员**，发送端据此决定是否执行（推荐使用） |
+| `message.meta.user_exists` | 官网是否存在该账号 |
+| `is_admin` / `user_exists` | 兼容字段，等价于上面的 `meta` |
 
 `content` 为空返回 `400`。
 
-### 13.4 触发场景
+### 13.5 触发场景
 
 | category | 触发点 |
 | --- | --- |

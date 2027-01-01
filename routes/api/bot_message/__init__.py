@@ -23,7 +23,10 @@ Token 与开关都在「系统设置 → 消息中心」或「消息中心」页
 from flask import Blueprint, jsonify, request
 
 from services.message_hub import (
+    build_message,
+    dumps_message,
     is_enabled,
+    normalize_message,
     pull_pending,
     record_incoming,
     stats,
@@ -85,6 +88,10 @@ def bot_messages():
         except (TypeError, ValueError):
             wait_seconds = 0
         messages = _collect(limit, wait_seconds)
+        # 每条消息统一转成规范 JSON：{version, type, text, buttons, meta}
+        for message in messages:
+            message['message'] = normalize_message(
+                message.get('payload'), message.get('content'))
         return jsonify({
             'success': True,
             'count': len(messages),
@@ -97,22 +104,43 @@ def bot_messages():
     if not content:
         return _error('content 不能为空', 400)
 
+    # 回复的用户是否为官网管理员：发送端据此决定是否执行
+    is_admin, user_exists = _lookup_admin(data)
+
+    sender = (data.get('sender') or data.get('user_id') or '')[:128]
+    username = str(data.get('username') or '').strip()[:64]
+    incoming = build_message(content, meta={
+        'is_admin': is_admin,
+        'user_exists': user_exists,
+        'username': username,
+        'group_id': str(data.get('group_id') or '')[:64],
+        'sender': sender,
+        'system': False,
+    })
+
     message_id = record_incoming(
         content,
-        sender=(data.get('sender') or data.get('user_id') or '')[:128],
+        sender=sender,
         channel=(data.get('channel') or 'group')[:32],
         category=(data.get('category') or 'notice')[:32],
         title=(data.get('title') or '')[:200],
-        payload=(data.get('payload') or ''),
+        payload=dumps_message(incoming),
     )
     if not message_id:
         return _error('消息落库失败', 500)
 
-    # 回复发送者是否为官网管理员：机器人可据此决定是否放行管理指令
-    is_admin, user_exists = _lookup_admin(data)
+    # 回复同样使用统一 JSON 结构；meta 中带 is_admin，发送端解析后决定是否执行
+    reply = build_message('', meta={
+        'is_admin': is_admin,
+        'user_exists': user_exists,
+        'username': username,
+        'system': False,
+    })
     return jsonify({
         'success': True,
         'id': message_id,
+        'message': reply,
+        # 兼容字段，建议使用 message.meta
         'is_admin': is_admin,
         'user_exists': user_exists,
     })

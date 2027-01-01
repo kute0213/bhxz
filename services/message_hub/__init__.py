@@ -36,6 +36,7 @@ from .store import (
 )
 from .notify import CATEGORY_LABELS, notify_pending
 from .review import REVIEW_ACTIONS, review_target
+from .spec import build_message, dumps as dumps_message, normalize as normalize_message
 
 __all__ = [
     'DIR_IN', 'DIR_OUT', 'STATUS_PENDING', 'STATUS_SENT', 'STATUS_RECEIVED',
@@ -45,6 +46,7 @@ __all__ = [
     'mark_resolved', 'cleanup_expired', 'notify_pending', 'verify_token', 'is_enabled',
     'site_base_url', 'get_token', 'generate_token',
     'REVIEW_ACTIONS', 'review_target',
+    'build_message', 'dumps_message', 'normalize_message',
 ]
 
 

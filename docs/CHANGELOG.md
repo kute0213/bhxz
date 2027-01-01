@@ -19,6 +19,8 @@
 
 ### 变更
 
+* **统一消息 API 规范**（`services/message_hub/spec.py`、`routes/api/bot_message/`）：所有消息（拉取到的通知、上报后的回复）统一为 `{version, type, text, buttons, meta}` 的 JSON 结构，按钮也用 JSON 描述（`action=url|command`）；新增 `build_message` / `dumps` / `normalize`，旧 `payload` 自动归一并把旧字段并入 `meta`。发送端（AstrBot 插件）改为解析 `message`，把按钮降级渲染为文本链接。
+* **发送端可判断管理员**（`routes/api/bot_message/`、插件 `main.py`）：`meta.is_admin` 明确表示该消息对应的用户是否为官网管理员，插件解析后缓存到 `_admin_cache`（`is_admin()` 可查询），据此决定是否执行指令；上报响应同样返回统一 JSON 消息体。
 * **消息记录分段加载**（`static/templates/admin/message_center.html`、`routes/admin/message_center/`）：列表默认每次加载 20 条，底部「加载更多」按 `offset` 续拉，接口返回 `total` 并显示总数，加载完提示「已加载全部消息」。
 * **一键同意 / 驳回**（`services/message_hub/review.py`、`routes/admin/message_center/`）：待审核通知在 payload 中带 `item_id`，列表接口按分类返回 `approve_url` / `reject_url`；后台卡片上直接点「同意 / 驳回」调用原有业务审核接口，成功后把该通知标记为 `resolved`，无需跳转页面。新增分类只需在 `REVIEW_ACTIONS` 补一行。
 * **假人 / 游戏账号申请通知**（`services/bot_applications/`、`services/game_accounts/registration_service/`、`config.py`）：两类申请进入待审核时同时发送群消息与邮件提醒，新增 `pending_bot` / `pending_game_account` 分类及 `BOT_NOTIFY_BOT` / `BOT_NOTIFY_GAME_ACCOUNT` / `EMAIL_NOTIFY_BOT` / `EMAIL_NOTIFY_GAME_ACCOUNT` 四个独立开关。

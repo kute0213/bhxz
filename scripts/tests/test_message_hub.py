@@ -264,3 +264,62 @@ def test_incoming_message_reports_admin_flag(client, bot_env):
                        headers=headers).get_json()
     assert data['is_admin'] is False
     assert data['user_exists'] is False
+
+
+def test_pull_returns_unified_json_message(client, bot_env):
+    """拉取到的每条消息都带统一 JSON 消息体（文本 + 按钮 + meta）。"""
+    from services.message_hub import notify_pending
+
+    notify_pending('pending_guide', '统一消息', '作者', item_id=42)
+    data = client.get('/api/bot/messages',
+                      headers={'Authorization': f'Bearer {TOKEN}'}).get_json()
+    item = data['messages'][0]
+    body = item['message']
+
+    assert body['version'] == 1
+    assert body['type'] == 'text'
+    assert body['text'].strip()
+    assert body['meta']['category'] == 'pending_guide'
+    assert body['meta']['item_id'] == 42
+
+    assert body['buttons'], '待审核消息应带审核按钮'
+    button = body['buttons'][0]
+    assert button['label'] and button['action'] == 'url'
+    assert button['url'].endswith('/admin/messages')
+
+
+def test_normalize_message_accepts_legacy_payload():
+    """旧格式 payload（无 meta 包裹）也能归一成合法消息体。"""
+    from services.message_hub import normalize_message
+
+    legacy = '{"category": "pending_music", "item_id": 7, "title": "旧消息"}'
+    body = normalize_message(legacy, '兜底文本')
+    assert body['meta']['category'] == 'pending_music'
+    assert body['meta']['item_id'] == 7
+    assert body['text'] == '兜底文本'
+
+    plain = normalize_message('', '只有文本')
+    assert plain['version'] == 1 and plain['buttons'] == []
+    assert plain['text'] == '只有文本'
+
+
+def test_reply_message_carries_admin_meta(client, bot_env):
+    """上报消息的回复同样使用统一 JSON，meta 中带 is_admin 供发送端判断是否执行。"""
+    from core.db import get_db
+
+    conn = get_db()
+    try:
+        admin = conn.execute(
+            "SELECT username FROM users WHERE is_admin = 1 LIMIT 1").fetchone()
+    finally:
+        conn.close()
+    if not admin:
+        pytest.skip('测试库没有管理员账号')
+
+    data = client.post('/api/bot/messages',
+                       json={'content': '执行指令', 'username': admin['username']},
+                       headers={'X-Bot-Token': TOKEN}).get_json()
+    reply = data['message']
+    assert reply['version'] == 1
+    assert reply['meta']['is_admin'] is True
+    assert reply['meta']['user_exists'] is True

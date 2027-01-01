@@ -7,10 +7,9 @@
 后续新增审核类型时，在 ``CATEGORY_LABELS`` 里补一行即可。
 """
 
-import json
-
 from core.system.logger import log_module
 
+from .spec import build_message, dumps
 from .store import enqueue
 
 # 分类 → 中文名称（同时用于群消息标题与后台展示）
@@ -78,18 +77,43 @@ def notify_pending(category, title, author, action='提交', extra=None, item_id
         f'{author} {action}了「{title}」\n'
         f'请前往管理后台审核。'
     )
-    payload = {'category': category, 'title': title, 'author': author, 'action': action}
+    payload = {
+        'category': category, 'title': title, 'author': author, 'action': action,
+        'system': True, 'is_admin': False,
+    }
     if item_id:
         payload['item_id'] = item_id
     if extra:
         payload.update(extra)
+
+    # 统一消息体：文本 + 按钮 + meta，发送端（AstrBot 插件）按同一套规范解析
+    message = build_message(
+        content,
+        buttons=[{
+            'id': 'review',
+            'label': '前往审核',
+            'action': 'url',
+            'url': f'{_site_url()}/admin/messages',
+            'style': 'primary',
+        }],
+        meta=payload,
+    )
     try:
         return enqueue(
             content,
             title=f'[待审核] {label}',
             category=category,
-            payload=json.dumps(payload, ensure_ascii=False),
+            payload=dumps(message),
         )
     except Exception as e:
         log_module('message_hub', 'ERROR', 'Notify', f'待审核群消息推送失败: {e}')
         return 0
+
+
+def _site_url():
+    """官网根地址（用于消息按钮中的链接）。"""
+    try:
+        from config import get_config_value
+        return str(get_config_value('BOT_SITE_URL', 'http://127.0.0.1:5000') or '').rstrip('/')
+    except Exception:
+        return 'http://127.0.0.1:5000'

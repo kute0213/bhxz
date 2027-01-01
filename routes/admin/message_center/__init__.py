@@ -27,6 +27,7 @@ from services.message_hub import (
     get_token,
     is_enabled,
     list_messages,
+    normalize_message,
     review_target,
     site_base_url,
     stats,
@@ -72,14 +73,11 @@ def admin_api_messages():
 
     messages = list_messages(direction=direction, limit=limit, offset=offset)
     # 为「待审核」类消息附上同意 / 驳回地址，前端无需硬编码各业务 URL
-    import json as _json
     for message in messages:
-        try:
-            payload = _json.loads(message.get('payload') or '{}')
-        except (TypeError, ValueError):
-            payload = {}
-        message['payload_data'] = payload
-        target = review_target(message.get('category'), payload.get('item_id'))
+        body = normalize_message(message.get('payload'), message.get('content'))
+        meta = body.get('meta') or {}
+        message['payload_data'] = meta
+        target = review_target(message.get('category'), meta.get('item_id'))
         if target and message.get('status') != 'resolved':
             message['review'] = target
 
