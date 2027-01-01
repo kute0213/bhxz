@@ -16,7 +16,7 @@
   },
   "token": {
     "type": "string",
-    "description": "认证 Token（与官网「系统设置 → 消息中心」中的 Bot 认证 Token 一致）",
+    "description": "认证 Token（与官网「消息中心」中的 Bot 认证 Token 一致）",
     "default": ""
   },
   "platform": {
@@ -39,9 +39,24 @@
     "description": "长轮询等待上限（秒，最小 3）。有新消息会立即返回，不会等满该时间",
     "default": 10
   },
+  "supports_command": {
+    "type": "bool",
+    "description": "平台是否支持以指令形式呈现按钮（关闭则按钮一律回退为链接）",
+    "default": true
+  },
+  "trust_platform_admin": {
+    "type": "bool",
+    "description": "信任平台自带的管理员标识（群主/管理员等）",
+    "default": true
+  },
+  "admin_ids": {
+    "type": "string",
+    "description": "额外管理员名单：平台用户 ID / QQ 号，逗号分隔（官网完全信任此判定）",
+    "default": ""
+  },
   "upload_group_messages": {
     "type": "bool",
-    "description": "把群消息上报回官网（预留功能，默认关闭）",
+    "description": "把群消息上报回官网（默认关闭）",
     "default": false
   },
   "upload_ignore_prefix": {

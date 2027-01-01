@@ -24,7 +24,13 @@
 - [10. 音频直播接口](#10-音频直播接口)
 - [11. 文档与 SEO 接口](#11-文档与-seo-接口)
 - [12. 管理后台接口](#12-管理后台接口)
-- [13. 附录：路由文件索引](#13-附录路由文件索引)
+- [13. Bot 消息通道接口](#13-bot-消息通道接口)
+  - [13.1 认证](#131-认证)
+  - [13.2 统一消息协议 v2](#132-统一消息协议-v2)
+  - [13.3 拉取待发送消息（官网 → 群）](#133-拉取待发送消息官网--群)
+  - [13.4 上报群消息与执行动作（群 → 官网）](#134-上报群消息与执行动作群--官网)
+  - [13.5 触发场景](#135-触发场景)
+- [14. 附录：路由文件索引](#14-附录路由文件索引)
 
 ---
 
@@ -1542,47 +1548,47 @@ Token 与后台「系统设置 → 消息中心」的 `BOT_MESSAGE_TOKEN` 一致
 
 Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 → 生成」会生成 64 位十六进制 Token，保存后旧 Token 立即失效。
 
-### 13.2 统一消息体规范
+### 13.2 统一消息协议 v2
 
 **所有消息（拉取到的通知、上报后的回复）都是同一个 JSON 结构**，发送端只解析这一种格式：
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "type": "text",
   "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
   "buttons": [
     {
-      "id": "review",
-      "label": "前往审核",
-      "action": "url",
-      "url": "https://example.com/admin/messages",
-      "value": "",
-      "style": "primary"
+      "id": "approve",
+      "label": "同意",
+      "style": "primary",
+      "reply": {
+        "command": "/bhxz review pending_guide 42 approve",
+        "action": {
+          "type": "review",
+          "payload": {"category": "pending_guide", "item_id": 42, "decision": "approve"}
+        }
+      },
+      "url": "https://example.com/admin/messages"
     }
   ],
-  "meta": {
-    "is_admin": false,
-    "user_exists": false,
-    "username": "",
-    "category": "pending_guide",
-    "item_id": 42,
-    "system": true
-  }
+  "meta": {"is_admin": false, "category": "pending_guide", "item_id": 42, "system": true}
 }
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `version` | 规范版本，当前固定为 `1` |
+| `version` | 协议版本，当前为 `2` |
 | `type` | `text` / `markdown` / `card` |
-| `text` | 纯文本内容，任何平台都能直接发送 |
-| `buttons` | 按钮数组；`action=url` 用 `url`，`action=command` 用 `value`；不支持按钮的平台可降级为文本 |
-| `meta.is_admin` | **该消息对应的用户是否为官网管理员**，发送端据此决定是否执行指令 |
-| `meta.user_exists` | 官网是否存在该账号 |
-| `meta.category` / `meta.item_id` | 业务分类与待审核内容 ID |
+| `text` | 纯文本正文，任何平台可直接发送 |
+| `buttons[].reply` | **优先**：发送端转成平台指令（`command` 供人输入，`action` 为结构化动作） |
+| `buttons[].url` | **回退**：平台不支持指令时直接发链接 |
+| `buttons[].style` | `primary` / `secondary` / `danger` |
+| `meta.is_admin` | 该消息对应发言者是否为管理员（由发送端判定后回传） |
 
-历史消息的 `payload` 若是旧格式，服务端会自动归一（旧字段并入 `meta`），不会返回非 JSON 内容。
+**按钮双套规则**：发送端优先使用 `reply`，不可用或平台不支持时回退 `url`。官网同时提供两套，不需要按平台分别适配。
+
+历史 v1 消息（按钮只有 `action=url`、业务字段散落在顶层）会在读取时自动升级：旧字段并入 `meta`，按钮转换为 v2 结构。
 
 ### 13.3 拉取待发送消息（官网 → 群）
 
@@ -1610,11 +1616,33 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
       "content": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
       "created_at": "2027-01-01 12:00:00",
       "message": {
-        "version": 1,
+        "version": 2,
         "type": "text",
         "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
-        "buttons": [{"id": "review", "label": "前往审核", "action": "url",
-                     "url": "https://example.com/admin/messages", "value": "", "style": "primary"}],
+        "buttons": [
+          {
+            "id": "approve",
+            "label": "同意",
+            "style": "primary",
+            "reply": {
+              "command": "/bhxz review pending_guide 42 approve",
+              "action": {"type": "review",
+                         "payload": {"category": "pending_guide", "item_id": 42, "decision": "approve"}}
+            },
+            "url": "https://example.com/admin/messages"
+          },
+          {
+            "id": "reject",
+            "label": "驳回",
+            "style": "danger",
+            "reply": {
+              "command": "/bhxz review pending_guide 42 reject",
+              "action": {"type": "review",
+                         "payload": {"category": "pending_guide", "item_id": 42, "decision": "reject"}}
+            },
+            "url": "https://example.com/admin/messages"
+          }
+        ],
         "meta": {"is_admin": false, "system": true, "category": "pending_guide", "item_id": 42}
       }
     }
@@ -1625,48 +1653,78 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 
 `message` 即 13.2 的统一消息体；`content` / `title` 仅为兼容旧客户端保留。
 
-### 13.4 上报群消息（群 → 官网，预留）
+**发送端处理方式**（`scripts/astrbot_plugin_bhxz_bridge/protocol.py`）：
+
+1. `render_text(message)` 渲染正文（`markdown` 类型直接发原文，`text` 类型发纯文本）。
+2. 对每个按钮调用 `button_mode(button)`：`supports_command=True` 且存在 `reply` → 用 `('reply', ...)`；否则 `url` 非空 → `('url', ...)`；都不可用 → 跳过。即**优先回复内容，回退链接**。
+3. 平台支持指令时，把 `reply.command` 作为可输入的机器指令渲染（例如 `/bhxz review pending_guide 42 approve`），用户回复该指令即可执行；不支持时发送 `url` 按钮或链接文本。
+
+### 13.4 上报群消息与执行动作（群 → 官网）
 
 `POST /api/bot/messages`
 
 ```json
 {
-  "content": "群里的消息内容",
-  "sender": "发送者昵称",
+  "content": "同意",
+  "sender": "群昵称",
+  "sender_id": "10086",
   "group_id": "123456789",
-  "username": "官网站内用户名（可选，用于判断管理员）",
-  "category": "notice",
-  "title": ""
+  "is_admin": true,
+  "action": {
+    "type": "review",
+    "payload": {"category": "pending_guide", "item_id": 42, "decision": "approve"}
+  }
 }
 ```
 
-`content` 必填，其余可选。消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看。
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `content` | 是 | 群消息文本，落库展示 |
+| `sender` / `sender_id` | 否 | 发送者昵称 / 平台内 ID |
+| `group_id` | 否 | 群号 |
+| `is_admin` | 否 | **该发言者是否为管理员，由发送端判定**（平台 `is_admin` 或 `admin_ids` 名单），缺省 `false` |
+| `action` | 否 | 要官网执行的动作；结构见 13.2 按钮的 `reply.action`，可原样回传 |
 
-响应会附带发送者的官网身份（同样使用统一 JSON），机器人可据此决定是否执行该用户的指令：
+**信任边界**：管理员判定权在发送端。官网不再查库比对用户名，只校验 Token 并**原样信任**请求体中的 `is_admin`。Token 泄露即等于管理员权限泄露，请妥善保管。
+
+**动作执行**：`action` 存在时，官网在进程内调用对应业务审核视图（复用全部副作用：RCON、白名单、通知作者等），而不是另写一套审核逻辑：
+
+| `action.type` | `payload` | 官网内部调用 |
+| --- | --- | --- |
+| `review` | `category` / `item_id` / `decision` | 见 [services/message_hub/review.py](../services/message_hub/review.py) 的 `REVIEW_ACTIONS` |
+
+- `is_admin` 为假：**不执行**，`reply_text` 返回「仅管理员可以执行该操作」，`meta.action_ok=false`。
+- `is_admin` 为真：执行并回填业务层结果（成功为空串，失败为业务错误文本，如「指南不存在」）。
+- 未知 `action.type`：返回「不支持的动作类型」，不执行任何业务。
+
+消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看。
+
+响应同样使用统一 JSON，发送端据此决定是否在群里回话：
 
 ```json
 {
   "success": true,
-  "id": 1234567890123456,
   "message": {
-    "version": 1,
+    "version": 2,
     "type": "text",
-    "text": "",
+    "text": "同意成功（pending_guide #42）",
     "buttons": [],
-    "meta": {"is_admin": true, "user_exists": true, "username": "admin", "system": false}
+    "meta": {"is_admin": true, "action_ok": true, "system": false,
+             "sender": "群昵称", "sender_id": "10086", "group_id": "123456789"}
   },
   "is_admin": true,
-  "user_exists": true
+  "action_ok": true
 }
 ```
 
 | 字段 | 说明 |
 | --- | --- |
-| `message.meta.is_admin` | **该用户是否为官网管理员**，发送端据此决定是否执行（推荐使用） |
-| `message.meta.user_exists` | 官网是否存在该账号 |
-| `is_admin` / `user_exists` | 兼容字段，等价于上面的 `meta` |
+| `message.text` | 需要回传到群里的文本（执行成功的提示，或失败原因） |
+| `message.meta.is_admin` | 发送端回传的管理员判定结果，官网原样回显 |
+| `message.meta.action_ok` | 动作是否执行成功；无 `action` 时为 `null` |
+| `is_admin` / `action_ok` | 兼容字段，等价于上面的 `meta` |
 
-`content` 为空返回 `400`。
+`content` 为空且无 `action` 时返回 `400`。
 
 ### 13.5 触发场景
 

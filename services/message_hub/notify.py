@@ -9,7 +9,7 @@
 
 from core.system.logger import log_module
 
-from .spec import build_message, dumps
+from .spec import build_button, build_message, dumps
 from .store import enqueue
 
 # 分类 → 中文名称（同时用于群消息标题与后台展示）
@@ -86,18 +86,31 @@ def notify_pending(category, title, author, action='提交', extra=None, item_id
     if extra:
         payload.update(extra)
 
-    # 统一消息体：文本 + 按钮 + meta，发送端（AstrBot 插件）按同一套规范解析
-    message = build_message(
-        content,
-        buttons=[{
-            'id': 'review',
-            'label': '前往审核',
-            'action': 'url',
-            'url': f'{_site_url()}/admin/messages',
-            'style': 'primary',
-        }],
-        meta=payload,
-    )
+    # 统一消息体 v2：文本 + 双套按钮（reply 指令 / url 链接）+ meta
+    # 发送端优先使用 reply.command 在本平台执行，平台不支持时回退 url。
+    buttons = []
+    if item_id:
+        for decision, label_text, style in (
+            ('approve', '同意', 'primary'),
+            ('reject', '驳回', 'danger'),
+        ):
+            buttons.append(build_button(
+                label_text,
+                command=f'/bhxz review {category} {item_id} {decision}',
+                action={
+                    'type': 'review',
+                    'payload': {
+                        'category': category,
+                        'item_id': int(item_id),
+                        'decision': decision,
+                    },
+                },
+                url=f'{_site_url()}/admin/messages',
+                style=style,
+                button_id=decision,
+            ))
+
+    message = build_message(content, buttons=buttons, meta=payload)
     try:
         return enqueue(
             content,

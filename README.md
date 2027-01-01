@@ -181,15 +181,29 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **防火墙**：IP / 账号封禁、白名单、可疑访问拦截、DDoS 防护、API 限流。
 - **日志中心**：全局日志、严重错误日志、模块日志，SSE 实时推送与按来源过滤。
 - **访问日志抓取**、**广播邮件**、**公开路径映射**、**模组介绍**、**自动维护备份**。
-- **消息中心**：独立的邮件 / Bot 群消息收发管理页。消息存放在**独立 DuckDB 库** `uploads/db/message_hub.duckdb`（与主站 SQLite、防火墙库隔离），按 `MESSAGE_RETENTION_DAYS` 由自动维护定时清理。邮件与群消息是两条完全独立的通道，且指南 / 音频 / 建筑 / 背景 / 假人 / 游戏账号六类待审核内容各有单独开关。消息记录支持分段加载，待审核通知可直接「一键同意 / 驳回」并在处理后自动标记为已处理。消息体统一为 JSON 规范（`version / type / text / buttons / meta`），按钮也走 JSON；`meta.is_admin` 表示该消息对应的用户是否为管理员，发送端解析后即可决定是否执行。AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群，支持长轮询（有新消息立即返回，不做无谓等待）。
+- **消息中心**：独立的邮件 / Bot 群消息收发管理页。消息存放在**独立 DuckDB 库** `uploads/db/message_hub.duckdb`（与主站 SQLite、防火墙库隔离），按 `MESSAGE_RETENTION_DAYS` 由自动维护定时清理。邮件与群消息是两条完全独立的通道，且指南 / 音频 / 建筑 / 背景 / 假人 / 游戏账号六类待审核内容各有单独开关。消息记录支持分段加载，待审核通知可直接「一键同意 / 驳回」并在处理后自动标记为已处理。
+- **统一消息协议 v2**：所有消息（官网 → 群的通知、群 → 官网的回复）都是同一种 JSON：`{version:2, type, text, buttons[], meta}`。按钮同时提供两套——`reply`（`command` 机器指令 + `action` 结构化动作）与 `url`（回退链接），发送端按「优先回复内容，回退链接」自动择优，官网不需要为每个平台单独适配。
+- **管理员判定在发送端**：插件用平台 `is_admin` 或 `admin_ids` 名单判断回复者身份，把 `is_admin` 随请求回传；官网只校验 Token 并信任该值，据此决定是否执行 `action`（如群内一键同意 / 驳回），并复用既有业务审核逻辑的全部副作用。AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群，支持长轮询（有新消息立即返回，不做无谓等待）。
 
 ## 群消息机器人（AstrBot 插件）
 
-`scripts/astrbot_plugin_bhxz_bridge/` 是 AstrBot 4.30.x 插件，负责把官网消息推送到群、并可把群消息回传官网：
+`scripts/astrbot_plugin_bhxz_bridge/` 是 AstrBot 4.30.x 插件，负责把官网消息推送到群、把群里的管理员指令回传官网。插件为**多文件模块化**结构：
+
+| 文件 | 职责 |
+| --- | --- |
+| `main.py` | 插件入口：注册指令、初始化客户端与轮询器 |
+| `client.py` | 官网 HTTP 客户端（拉取 / 上报，Token 认证、长轮询） |
+| `protocol.py` | 协议 v2 解析：消息归一、按钮「优先 reply、回退 url」、指令解析 |
+| `admin.py` | 管理员判定：平台 `is_admin` + `admin_ids` 名单 |
+| `poller.py` | 后台长轮询任务，拉到大新消息立即推送 |
+
+使用步骤：
 
 1. 把插件文件夹放入 AstrBot 的 `data/plugins/` 并重载；
 2. 后台「管理中心 → 消息中心」开启「启用 Bot 群消息」，点击 Token 旁的「生成」并保存；
-3. 插件配置项：官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）、拉取间隔。
+3. 插件配置项：官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）、拉取间隔、`admin_ids` 等。
+
+群里回复 `/bhxz review <category> <item_id> <approve|reject>` 即可审核对应待审核内容，身份判定在插件侧完成。
 
 详见 [插件说明](scripts/astrbot_plugin_bhxz_bridge/README.md)。
 

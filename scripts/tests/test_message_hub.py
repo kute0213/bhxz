@@ -232,38 +232,31 @@ def test_review_target_mapping():
 
 
 def test_incoming_message_reports_admin_flag(client, bot_env):
-    """上报群消息时回复发送者是否为官网管理员。"""
-    from core.db import get_db
-
-    conn = get_db()
-    try:
-        admin = conn.execute(
-            "SELECT username FROM users WHERE is_admin = 1 LIMIT 1").fetchone()
-        normal = conn.execute(
-            "SELECT username FROM users WHERE is_admin = 0 LIMIT 1").fetchone()
-    finally:
-        conn.close()
-
+    """v2：管理员身份由发送端判定，官网原样信任并回显在 meta 中。"""
     headers = {'X-Bot-Token': TOKEN}
-    if admin:
-        data = client.post('/api/bot/messages',
-                           json={'content': '管理员消息', 'username': admin['username']},
-                           headers=headers).get_json()
-        assert data['is_admin'] is True
-        assert data['user_exists'] is True
 
-    if normal:
-        data = client.post('/api/bot/messages',
-                           json={'content': '普通用户消息', 'username': normal['username']},
-                           headers=headers).get_json()
-        assert data['is_admin'] is False
-        assert data['user_exists'] is True
+    data = client.post('/api/bot/messages', json={
+        'content': '管理员消息', 'sender': '群主', 'is_admin': True,
+    }, headers=headers).get_json()
+    assert data['is_admin'] is True
+    assert data['message']['meta']['is_admin'] is True
+
+    data = client.post('/api/bot/messages', json={
+        'content': '普通用户消息', 'sender': '路人', 'is_admin': False,
+    }, headers=headers).get_json()
+    assert data['is_admin'] is False
+    assert data['message']['meta']['is_admin'] is False
+
+    # 未提供时默认为普通用户（宁严勿宽）
+    data = client.post('/api/bot/messages', json={
+        'content': '未标注身份', 'sender': '匿名',
+    }, headers=headers).get_json()
+    assert data['is_admin'] is False
 
     data = client.post('/api/bot/messages',
-                       json={'content': '陌生人消息', 'username': '不存在的用户xyz'},
+                       json={'content': '陌生人消息', 'sender': '陌生人', 'is_admin': False},
                        headers=headers).get_json()
     assert data['is_admin'] is False
-    assert data['user_exists'] is False
 
 
 def test_pull_returns_unified_json_message(client, bot_env):
@@ -276,7 +269,7 @@ def test_pull_returns_unified_json_message(client, bot_env):
     item = data['messages'][0]
     body = item['message']
 
-    assert body['version'] == 1
+    assert body['version'] == 2
     assert body['type'] == 'text'
     assert body['text'].strip()
     assert body['meta']['category'] == 'pending_guide'
@@ -284,7 +277,11 @@ def test_pull_returns_unified_json_message(client, bot_env):
 
     assert body['buttons'], '待审核消息应带审核按钮'
     button = body['buttons'][0]
-    assert button['label'] and button['action'] == 'url'
+    assert body['version'] == 2
+    assert button['label'] in ('同意', '驳回')
+    # 双套：reply 指令优先，url 作为回退
+    assert button['reply']['action']['type'] == 'review'
+    assert button['reply']['command'].startswith('/bhxz review ')
     assert button['url'].endswith('/admin/messages')
 
 
@@ -299,27 +296,117 @@ def test_normalize_message_accepts_legacy_payload():
     assert body['text'] == '兜底文本'
 
     plain = normalize_message('', '只有文本')
-    assert plain['version'] == 1 and plain['buttons'] == []
+    assert plain['version'] == 2 and plain['buttons'] == []
     assert plain['text'] == '只有文本'
 
 
 def test_reply_message_carries_admin_meta(client, bot_env):
-    """上报消息的回复同样使用统一 JSON，meta 中带 is_admin 供发送端判断是否执行。"""
-    from core.db import get_db
-
-    conn = get_db()
-    try:
-        admin = conn.execute(
-            "SELECT username FROM users WHERE is_admin = 1 LIMIT 1").fetchone()
-    finally:
-        conn.close()
-    if not admin:
-        pytest.skip('测试库没有管理员账号')
-
+    """v2：回复同样使用统一 JSON，meta.is_admin 由发送端判定并原样回显。"""
     data = client.post('/api/bot/messages',
-                       json={'content': '执行指令', 'username': admin['username']},
+                       json={'content': '执行指令', 'sender': '群主', 'is_admin': True},
                        headers={'X-Bot-Token': TOKEN}).get_json()
     reply = data['message']
-    assert reply['version'] == 1
+    assert reply['version'] == 2
     assert reply['meta']['is_admin'] is True
-    assert reply['meta']['user_exists'] is True
+
+
+def _load_plugin_module(name):
+    """直接加载插件里的纯 Python 模块（绕过需要 astrbot 的 __init__）。"""
+    import importlib.util
+    from pathlib import Path
+
+    path = (Path(__file__).resolve().parents[2] / 'scripts'
+            / 'astrbot_plugin_bhxz_bridge' / f'{name}.py')
+    spec = importlib.util.spec_from_file_location(f'bhxz_{name}', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_protocol_button_prefers_reply_then_url():
+    """按钮双套：优先指令，平台不支持时回退链接。"""
+    protocol = _load_plugin_module('protocol')
+    message = protocol.normalize({
+        'version': 2,
+        'text': '正文',
+        'buttons': [{
+            'id': 'approve', 'label': '同意',
+            'reply': {'command': '/bhxz review pending_guide 1 approve',
+                      'action': {'type': 'review'}},
+            'url': 'https://site/admin/messages',
+        }],
+    })
+
+    with_command = protocol.render_text(message, supports_command=True)
+    assert '/bhxz review pending_guide 1 approve' in with_command
+    assert 'https://site/admin/messages' not in with_command
+
+    without_command = protocol.render_text(message, supports_command=False)
+    assert 'https://site/admin/messages' in without_command
+
+
+def test_protocol_parses_review_command():
+    """发送端把按钮指令解析成官网动作。"""
+    protocol = _load_plugin_module('protocol')
+    action = protocol.parse_review_command(['pending_music', '7', 'reject'])
+    assert action == {
+        'type': 'review',
+        'payload': {'category': 'pending_music', 'item_id': 7, 'decision': 'reject'},
+    }
+    assert protocol.parse_review_command(['pending_music', 'x', 'reject']) is None
+    assert protocol.parse_review_command(['a', '1']) is None
+
+
+def test_plugin_admin_resolver():
+    """管理员判定在发送端完成：平台标识优先，其次配置名单。"""
+    admin_mod = _load_plugin_module('admin')
+
+    class Event:
+        def __init__(self, is_admin=None, uid='1001'):
+            if is_admin is not None:
+                self.is_admin = is_admin
+            self._uid = uid
+
+        def get_sender_id(self):
+            return self._uid
+
+    resolver = admin_mod.AdminResolver({'admin_ids': '1001, 2002'})
+    assert resolver.is_admin(Event(is_admin=False)) is False
+    assert resolver.is_admin(Event(is_admin=True, uid='999')) is True
+    assert resolver.is_admin(Event(uid='2002')) is True
+    assert resolver.is_admin(Event(uid='3003')) is False
+
+    strict = admin_mod.AdminResolver({'admin_ids': '3003', 'trust_platform_admin': False})
+    assert strict.is_admin(Event(is_admin=True, uid='3003')) is True
+    assert strict.is_admin(Event(is_admin=True, uid='1001')) is False
+
+
+def test_action_requires_admin_flag(client, bot_env):
+    """动作执行：发送端未标记管理员时直接拒绝，且不触碰业务数据。"""
+    resp = client.post('/api/bot/messages', json={
+        'content': '/bhxz review pending_guide 1 approve',
+        'sender': '路人',
+        'is_admin': False,
+        'action': {'type': 'review',
+                   'payload': {'category': 'pending_guide', 'item_id': 1,
+                               'decision': 'approve'}},
+    }, headers={'Authorization': f'Bearer {TOKEN}'})
+    data = resp.get_json()
+
+    assert resp.status_code == 200
+    assert data['message']['meta']['action_ok'] is False
+    assert '仅管理员' in data['message']['text']
+
+
+def test_unknown_action_returns_message(client, bot_env):
+    """未知动作不会抛异常，而是返回可读的回复消息。"""
+    resp = client.post('/api/bot/messages', json={
+        'content': 'do something',
+        'is_admin': True,
+        'action': {'type': 'unknown'},
+    }, headers={'X-Bot-Token': TOKEN})
+    data = resp.get_json()
+
+    assert data['success'] is True
+    assert data['message']['meta']['action_ok'] is False
+    assert '不支持的动作' in data['message']['text']
