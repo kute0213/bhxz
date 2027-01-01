@@ -35,6 +35,8 @@ def create_application(user_id: int, mc_username: str) -> Tuple[bool, str]:
         return False, mc_err
 
     conn = get_db()
+    app_id = next_id()
+    applicant_name = ''
     try:
         # 检查是否已被封禁（按用户名或用户ID）
         banned = conn.execute(
@@ -57,14 +59,36 @@ def create_application(user_id: int, mc_username: str) -> Tuple[bool, str]:
             """INSERT INTO game_account_registrations
                (id, user_id, mc_username, encrypted_password, status, created_at)
                VALUES (?, ?, ?, '', 'pending', ?)""",
-            (next_id(), user_id, mc_username, now),
+            (app_id, user_id, mc_username, now),
         )
         conn.commit()
-        return True, '注册申请已提交，等待管理员审核'
+        row = conn.execute("SELECT username FROM users WHERE id = ?", (user_id,)).fetchone()
+        applicant_name = row['username'] if row else ''
     except Exception as e:
         return False, f'提交申请失败: {e}'
     finally:
         conn.close()
+
+    # 通知管理员（邮件 + 群消息，各自独立开关，失败不影响主流程）
+    try:
+        from services.mail import notify_admins_pending, review_pending as build_pending_html
+        notify_admins_pending(
+            'pending_game_account',
+            f'[账号审核] {applicant_name or user_id} 申请游戏账号「{mc_username}」',
+            f'管理员您好，\n\n用户 {applicant_name or user_id} 提交了游戏账号注册申请「{mc_username}」。\n'
+            f'请尽快前往管理后台审核。\n',
+            build_pending_html(mc_username, applicant_name or str(user_id), '一个游戏账号注册申请'),
+        )
+    except Exception:
+        pass
+    try:
+        from services.message_hub import notify_pending
+        notify_pending('pending_game_account', mc_username,
+                       applicant_name or str(user_id), action='申请', item_id=app_id)
+    except Exception:
+        pass
+
+    return True, '注册申请已提交，等待管理员审核'
 
 
 def get_pending_applications() -> List[dict]:

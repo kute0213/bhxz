@@ -1583,14 +1583,26 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
   "content": "群里的消息内容",
   "sender": "发送者昵称",
   "group_id": "123456789",
+  "username": "官网站内用户名（可选，用于判断管理员）",
   "category": "notice",
   "title": ""
 }
 ```
 
-`content` 必填，其余可选。消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看；当前不做自动回复，后续可在此扩展指令交互。
+`content` 必填，其余可选。消息以 `direction='in'`、`status='received'` 落库，可在「消息中心」查看。
 
-响应：`{"success": true, "id": 消息ID}`；`content` 为空返回 `400`。
+响应会附带发送者的官网身份，机器人可据此决定是否放行管理指令：
+
+```json
+{"success": true, "id": 1234567890123456, "is_admin": true, "user_exists": true}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `is_admin` | 该账号是否为官网管理员（`username` / `user_id` 查不到时为 `false`） |
+| `user_exists` | 官网是否存在该账号 |
+
+`content` 为空返回 `400`。
 
 ### 13.4 触发场景
 
@@ -1600,11 +1612,15 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 | `pending_music` | 大喇叭音频申请公开 |
 | `pending_building` | 公共建筑提交 |
 | `pending_background` | 背景图片上传完成进入待审核 |
+| `pending_bot` | 假人申请提交 |
+| `pending_game_account` | 游戏账号注册申请提交 |
 | `test` | 后台「消息中心 → 发送测试消息」 |
 
-受 `BOT_MESSAGE_ENABLED`（通道总开关）与 `BOT_NOTIFY_PENDING`（待审核总开关）及**各类型独立开关**（`BOT_NOTIFY_GUIDE` / `BOT_NOTIFY_MUSIC` / `BOT_NOTIFY_BUILDING` / `BOT_NOTIFY_BACKGROUND`）控制；队列长度受 `BOT_MESSAGE_QUEUE_LIMIT` 限制，超出时丢弃最旧的待发送消息。
+消息 payload 中会带上 `item_id`，后台「消息中心」据此显示「一键同意 / 驳回」按钮，直接调用对应业务的管理接口；审核成功后该通知会被标记为 `resolved`。
 
-邮件通道完全独立，由 `EMAIL_NOTIFY_PENDING`（总开关）与 `EMAIL_NOTIFY_GUIDE` / `EMAIL_NOTIFY_MUSIC` / `EMAIL_NOTIFY_BUILDING` 单独控制，关闭邮件不影响群消息。
+受 `BOT_MESSAGE_ENABLED`（通道总开关）与 `BOT_NOTIFY_PENDING`（待审核总开关）及**各类型独立开关**（`BOT_NOTIFY_GUIDE` / `BOT_NOTIFY_MUSIC` / `BOT_NOTIFY_BUILDING` / `BOT_NOTIFY_BACKGROUND` / `BOT_NOTIFY_BOT` / `BOT_NOTIFY_GAME_ACCOUNT`）控制；队列长度受 `BOT_MESSAGE_QUEUE_LIMIT` 限制，超出时丢弃最旧的待发送消息。
+
+邮件通道完全独立，由 `EMAIL_NOTIFY_PENDING`（总开关）与 `EMAIL_NOTIFY_GUIDE` / `EMAIL_NOTIFY_MUSIC` / `EMAIL_NOTIFY_BUILDING` / `EMAIL_NOTIFY_BOT` / `EMAIL_NOTIFY_GAME_ACCOUNT` 单独控制，关闭邮件不影响群消息。
 
 ## 14. 附录：路由文件索引
 

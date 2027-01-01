@@ -29,19 +29,22 @@ from .store import (
     delete_message,
     enqueue,
     list_messages,
+    mark_resolved,
     pull_pending,
     record_incoming,
     stats,
 )
 from .notify import CATEGORY_LABELS, notify_pending
+from .review import REVIEW_ACTIONS, review_target
 
 __all__ = [
     'DIR_IN', 'DIR_OUT', 'STATUS_PENDING', 'STATUS_SENT', 'STATUS_RECEIVED',
     'STATUS_FAILED', 'CATEGORY_LABELS',
     'enqueue', 'pull_pending', 'record_incoming', 'list_messages',
     'count_messages', 'delete_message', 'clear_messages', 'stats',
-    'cleanup_expired', 'notify_pending', 'verify_token', 'is_enabled',
+    'mark_resolved', 'cleanup_expired', 'notify_pending', 'verify_token', 'is_enabled',
     'site_base_url', 'get_token', 'generate_token',
+    'REVIEW_ACTIONS', 'review_target',
 ]
 
 

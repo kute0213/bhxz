@@ -64,7 +64,7 @@ def _slugify(text):
     return text[:80] or 'guide'
 
 
-def _notify_admins_new_guide(title, author_name, is_edit=False):
+def _notify_admins_new_guide(title, author_name, is_edit=False, item_id=None):
     """通知所有管理员有新指南提交（不阻塞请求）。
 
     邮件与 Bot 群消息是两条独立通道：各自的开关互相不影响。
@@ -83,7 +83,7 @@ def _notify_admins_new_guide(title, author_name, is_edit=False):
 
     from services.message_hub import notify_pending
     notify_pending('pending_guide', title, author_name,
-                   action='修改' if is_edit else '提交')
+                   action='修改' if is_edit else '提交', item_id=item_id)
 
 
 def _ensure_unique_slug(conn, base_slug, exclude_id=None):
@@ -309,7 +309,7 @@ def api_guide_publish(guide_id):
     finally:
         conn.close()
 
-    _notify_admins_new_guide(row['title'], user['username'])
+    _notify_admins_new_guide(row['title'], user['username'], item_id=guide_id)
     return jsonify({
         'success': True,
         'message': '指南已发布，等待管理员审核',

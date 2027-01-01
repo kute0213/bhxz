@@ -315,6 +315,20 @@ def stats():
 # ---------------------------------------------------------------------------
 # 删除与清理
 # ---------------------------------------------------------------------------
+def mark_resolved(message_id):
+    """把一条待审核通知标记为已处理（同意 / 驳回后调用）。"""
+    try:
+        with _conn_lock:
+            _get_conn().execute(
+                "UPDATE bot_messages SET status = 'resolved', updated_at = ? WHERE id = ?",
+                (_now(), message_id),
+            )
+        return True
+    except Exception as e:
+        log_module('message_hub', 'ERROR', 'MessageStore', f'标记消息已处理失败: {e}')
+        return False
+
+
 def delete_message(message_id):
     """删除单条消息，返回是否删除成功。"""
     try:

@@ -116,6 +116,8 @@ def create_application(applicant_id: int, bot_name: str, x, y, z, offline_at: st
         return False, '下线时间必须晚于当前时间'
 
     conn = get_db()
+    app_id = next_id()
+    applicant_name = ''
     try:
         # 同一 BOT 名称已有待审核或生效中的记录时，拒绝重复申请
         existing = conn.execute(
@@ -131,18 +133,42 @@ def create_application(applicant_id: int, bot_name: str, x, y, z, offline_at: st
                (id, applicant_id, bot_name, pos_x, pos_y, pos_z,
                 offline_at, status, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)""",
-            (next_id(), applicant_id, bot_name, coords[0], coords[1], coords[2],
+            (app_id, applicant_id, bot_name, coords[0], coords[1], coords[2],
              dt.strftime('%Y-%m-%d %H:%M:%S'), _now_str()),
         )
         conn.commit()
+        row = conn.execute(
+            "SELECT username FROM users WHERE id = ?", (applicant_id,)
+        ).fetchone()
+        applicant_name = row['username'] if row else ''
         log_module('bot', 'INFO', 'Bot', '收到假人申请',
                    bot=bot_name, applicant=applicant_id,
                    pos=coords, offline_at=dt.strftime('%Y-%m-%d %H:%M:%S'))
-        return True, '假人申请已提交，等待管理员审核'
     except Exception as e:
         return False, f'提交申请失败: {e}'
     finally:
         conn.close()
+
+    # 通知管理员（邮件 + 群消息，各自独立开关，失败不影响主流程）
+    try:
+        from services.mail import notify_admins_pending, review_pending as build_pending_html
+        notify_admins_pending(
+            'pending_bot',
+            f'[假人审核] {applicant_name or applicant_id} 申请假人「{bot_name}」',
+            f'管理员您好，\n\n用户 {applicant_name or applicant_id} 提交了假人申请「{bot_name}」。\n'
+            f'请尽快前往管理后台审核。\n',
+            build_pending_html(bot_name, applicant_name or str(applicant_id), '一个假人申请'),
+        )
+    except Exception:
+        pass
+    try:
+        from services.message_hub import notify_pending
+        notify_pending('pending_bot', bot_name, applicant_name or str(applicant_id),
+                       action='申请', item_id=app_id)
+    except Exception:
+        pass
+
+    return True, '假人申请已提交，等待管理员审核'
 
 
 # ---------------------------------------------------------------------------

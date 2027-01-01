@@ -48,6 +48,8 @@ PENDING_EMAIL_SWITCHES = {
     'pending_guide': 'EMAIL_NOTIFY_GUIDE',
     'pending_music': 'EMAIL_NOTIFY_MUSIC',
     'pending_building': 'EMAIL_NOTIFY_BUILDING',
+    'pending_bot': 'EMAIL_NOTIFY_BOT',
+    'pending_game_account': 'EMAIL_NOTIFY_GAME_ACCOUNT',
 }
 
 

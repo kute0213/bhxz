@@ -20,15 +20,18 @@ from core.helpers import render_page
 from routes.admin import admin_bp
 from services.message_hub import (
     clear_messages,
+    count_messages,
     delete_message,
     enqueue,
     generate_token,
     get_token,
     is_enabled,
     list_messages,
+    review_target,
     site_base_url,
     stats,
 )
+from services.message_hub import store as message_store
 
 
 @admin_bp.route('/admin/messages')
@@ -56,21 +59,36 @@ def admin_message_center_page():
 @admin_bp.route('/admin/api/messages')
 @admin_required
 def admin_api_messages():
-    """消息列表 + 通道概览。"""
+    """消息列表 + 通道概览（支持分段加载与按方向筛选）。"""
     direction = (request.args.get('direction') or '').strip() or None
     try:
-        limit = int(request.args.get('limit', 50))
+        limit = int(request.args.get('limit', 20))
     except (TypeError, ValueError):
-        limit = 50
+        limit = 20
     try:
         offset = int(request.args.get('offset', 0))
     except (TypeError, ValueError):
         offset = 0
 
     messages = list_messages(direction=direction, limit=limit, offset=offset)
+    # 为「待审核」类消息附上同意 / 驳回地址，前端无需硬编码各业务 URL
+    import json as _json
+    for message in messages:
+        try:
+            payload = _json.loads(message.get('payload') or '{}')
+        except (TypeError, ValueError):
+            payload = {}
+        message['payload_data'] = payload
+        target = review_target(message.get('category'), payload.get('item_id'))
+        if target and message.get('status') != 'resolved':
+            message['review'] = target
+
     return jsonify({
         'success': True,
         'messages': messages,
+        'total': count_messages(direction),
+        'offset': offset,
+        'limit': limit,
         'stats': stats(),
         'channel': {
             'enabled': is_enabled(),
@@ -116,6 +134,15 @@ def admin_api_messages_clear():
 def admin_api_message_delete(message_id):
     """删除单条消息。"""
     if not delete_message(message_id):
+        return jsonify({'success': False, 'message': '消息不存在'}), 404
+    return jsonify({'success': True})
+
+
+@admin_bp.route('/admin/api/messages/<int:message_id>/resolve', methods=['POST'])
+@admin_required
+def admin_api_message_resolve(message_id):
+    """把待审核通知标记为已处理（一键同意 / 驳回成功后调用）。"""
+    if not message_store.mark_resolved(message_id):
         return jsonify({'success': False, 'message': '消息不存在'}), 404
     return jsonify({'success': True})
 

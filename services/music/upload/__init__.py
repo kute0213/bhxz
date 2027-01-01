@@ -105,7 +105,7 @@ def _close_upload_stream(upload_file):
                 pass
 
 
-def notify_admins_pending_music(title, username):
+def notify_admins_pending_music(title, username, music_id=None):
     """通知所有管理员有新的音频公开申请待审核（邮件 + Bot 群消息）。"""
     from services.mail import notify_admins_pending, review_pending as build_pending_html
     subject = f'[音频审核] {username} 申请公开「{title}」'
@@ -118,7 +118,7 @@ def notify_admins_pending_music(title, username):
     notify_admins_pending('pending_music', subject, body, html)
 
     from services.message_hub import notify_pending
-    notify_pending('pending_music', title, username, action='申请公开')
+    notify_pending('pending_music', title, username, action='申请公开', item_id=music_id)
 
 
 # 内存中的上传任务进度表：task_id -> {task_id, status, percent, message, ...}
@@ -514,7 +514,7 @@ def _run_upload_task(task_id, user_id, username, title, is_public,
         log_module('music', 'INFO', 'Music', '上传大喇叭音频', music_id=music_id, user_id=user_id,
             username=username, title=title, status=status, tags=parse_tags(tags), ip=ip_address)
         if is_public:
-            notify_admins_pending_music(title, username)
+            notify_admins_pending_music(title, username, music_id=music_id)
         _set_task(task_id, status='done', percent=100, message='转码完成', music_id=music_id)
     except Exception as e:
         shutil.rmtree(work_dir, ignore_errors=True)

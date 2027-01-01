@@ -500,6 +500,8 @@ SETTINGS_REGISTRY = [
     ('BOT_NOTIFY_MUSIC', True, 'bool', '群消息：大喇叭音频待审核', '音频申请公开进入待审核时推送群消息', '消息中心'),
     ('BOT_NOTIFY_BUILDING', True, 'bool', '群消息：公共建筑待审核', '公共建筑提交进入待审核时推送群消息', '消息中心'),
     ('BOT_NOTIFY_BACKGROUND', True, 'bool', '群消息：背景图片待审核', '背景图片上传完成进入待审核时推送群消息', '消息中心'),
+    ('BOT_NOTIFY_BOT', True, 'bool', '群消息：假人申请待审核', '假人申请提交进入待审核时推送群消息', '消息中心'),
+    ('BOT_NOTIFY_GAME_ACCOUNT', True, 'bool', '群消息：游戏账号申请待审核', '游戏账号注册申请提交进入待审核时推送群消息', '消息中心'),
     ('BOT_MESSAGE_QUEUE_LIMIT', 200, 'int', '消息队列上限', '未发送消息最多保留的条数，超出后自动丢弃最旧的，避免机器人长时间离线时无限堆积', '消息中心'),
     ('MESSAGE_RETENTION_DAYS', 30, 'int', '消息保留天数', '消息中心（独立 DuckDB 库）中的历史消息保留天数，随自动维护定时清理；0 表示永久保留', '消息中心'),
 
@@ -508,6 +510,8 @@ SETTINGS_REGISTRY = [
     ('EMAIL_NOTIFY_GUIDE', True, 'bool', '邮件：服务器指南待审核', '指南提交 / 修改进入待审核时给管理员发邮件', '消息中心'),
     ('EMAIL_NOTIFY_MUSIC', True, 'bool', '邮件：大喇叭音频待审核', '音频申请公开进入待审核时给管理员发邮件', '消息中心'),
     ('EMAIL_NOTIFY_BUILDING', True, 'bool', '邮件：公共建筑待审核', '公共建筑提交进入待审核时给管理员发邮件', '消息中心'),
+    ('EMAIL_NOTIFY_BOT', True, 'bool', '邮件：假人申请待审核', '假人申请提交进入待审核时给管理员发邮件', '消息中心'),
+    ('EMAIL_NOTIFY_GAME_ACCOUNT', True, 'bool', '邮件：游戏账号申请待审核', '游戏账号注册申请提交进入待审核时给管理员发邮件', '消息中心'),
 
     ]
 

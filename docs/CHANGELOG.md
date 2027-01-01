@@ -19,6 +19,12 @@
 
 ### 变更
 
+* **消息记录分段加载**（`static/templates/admin/message_center.html`、`routes/admin/message_center/`）：列表默认每次加载 20 条，底部「加载更多」按 `offset` 续拉，接口返回 `total` 并显示总数，加载完提示「已加载全部消息」。
+* **一键同意 / 驳回**（`services/message_hub/review.py`、`routes/admin/message_center/`）：待审核通知在 payload 中带 `item_id`，列表接口按分类返回 `approve_url` / `reject_url`；后台卡片上直接点「同意 / 驳回」调用原有业务审核接口，成功后把该通知标记为 `resolved`，无需跳转页面。新增分类只需在 `REVIEW_ACTIONS` 补一行。
+* **假人 / 游戏账号申请通知**（`services/bot_applications/`、`services/game_accounts/registration_service/`、`config.py`）：两类申请进入待审核时同时发送群消息与邮件提醒，新增 `pending_bot` / `pending_game_account` 分类及 `BOT_NOTIFY_BOT` / `BOT_NOTIFY_GAME_ACCOUNT` / `EMAIL_NOTIFY_BOT` / `EMAIL_NOTIFY_GAME_ACCOUNT` 四个独立开关。
+* **上报消息返回管理员身份**（`routes/api/bot_message/`）：`POST /api/bot/messages` 支持 `username` / `user_id`，响应新增 `is_admin` 与 `user_exists`，机器人可据此判断发言人是否为官网管理员。
+* **管理页面布局与兼容性**（`admin/_layout.html`、`admin/message_center.html`）：后台统一容器支持子模板覆盖宽度（消息中心改用 `max-w-6xl`），主内容区加 `min-w-0` 防止长文本/表格撑破；消息卡片与配置项统一 `min-w-0` + `break-words`，按钮与徽标 `whitespace-nowrap`，修复窄屏下的穿模与错位。
+
 * **消息中心改用独立 DuckDB**（`services/message_hub/store.py`、`core/db/schema.py`）：消息不再写入主站 SQLite，改为独立库 `uploads/db/message_hub.duckdb`（单连接 + 可重入锁）；旧库中的 `bot_messages` 会在首次启动时自动迁移并删除，主站建表语句同步移除该表。
 * **消息随自动维护清理**（`services/cleanup_service/`、`config.py`）：`cleanup_all()` 新增消息清理，每 30 分钟按 `MESSAGE_RETENTION_DAYS`（默认 30 天，0 = 永久保留）删除历史消息。
 * **邮件与群消息分开设置**（`config.py`、`services/mail/`、`services/message_hub/notify.py`）：新增 `EMAIL_NOTIFY_PENDING` 与 `BOT_NOTIFY_PENDING` 两条独立总开关，以及按类型独立开关 `EMAIL_NOTIFY_GUIDE` / `EMAIL_NOTIFY_MUSIC` / `EMAIL_NOTIFY_BUILDING`、`BOT_NOTIFY_GUIDE` / `BOT_NOTIFY_MUSIC` / `BOT_NOTIFY_BUILDING` / `BOT_NOTIFY_BACKGROUND`；邮件统一走 `notify_admins_pending()`，与群消息互不影响。

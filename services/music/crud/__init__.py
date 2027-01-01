@@ -113,7 +113,8 @@ def toggle_music_public(music_id, user_id, is_admin, ip_address):
         status=new_status, ip=ip_address)
     if new_status == STATUS_PRIVATE:
         return True, '已转为私有，仅自己可见'
-    notify_admins_pending_music(music.get('title') or '', _username_of(music['user_id']))
+    notify_admins_pending_music(music.get('title') or '', _username_of(music['user_id']),
+                                music_id=music_id)
     return True, '已申请公开，审核通过后将展示在游戏内大喇叭音频列表'
 
 

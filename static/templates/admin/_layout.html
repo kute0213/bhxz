@@ -12,9 +12,12 @@
 
 {% block title %}{{ admin_title }}{% endblock %}
 
+{# 页面宽度：默认 max-w-5xl，子模板可 {% set admin_max_width = 'max-w-6xl' %} 覆盖 #}
+{% set admin_max_width = admin_max_width|default('max-w-5xl') %}
+
 {% block content %}
 <section class="page-container py-10 sm:py-12">
-    <div class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="{{ admin_max_width }} mx-auto px-4 sm:px-6 lg:px-8 min-w-0">
         {{ page_header(
             title=admin_title,
             subtitle=admin_subtitle|default(''),

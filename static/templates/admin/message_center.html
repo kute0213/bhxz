@@ -1,40 +1,41 @@
 {% extends "admin/_layout.html" %}
 
 {% set admin_title = '消息中心' %}
-{% set admin_subtitle = '邮件与 Bot 群消息的收发配置、队列查看与连通性测试' %}
+{% set admin_subtitle = '邮件与 Bot 群消息的收发配置、队列查看与一键审核' %}
+{% set admin_max_width = 'max-w-6xl' %}
 
 {% block admin_content %}
 <div class="space-y-6">
 
     <!-- 通道状态 -->
-    <div class="pixel-card rounded-xl p-6">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-            <div>
+    <div class="pixel-card rounded-xl p-5 sm:p-6 min-w-0">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div class="min-w-0">
                 <h2 class="text-lg font-bold mb-1">通道状态</h2>
-                <p class="text-cream/60 text-sm">
+                <p class="text-cream/60 text-sm break-all">
                     机器人拉取地址：<code class="text-gold-400">/api/bot/messages</code>
-                    （<code>GET</code> 拉取待发送 · <code>POST</code> 上报群消息）
+                    （<code>GET</code> 拉取 · <code>POST</code> 上报）
                 </p>
             </div>
-            <div class="flex items-center gap-2">
-                <span id="channel-state" class="px-3 py-1 rounded-full text-xs bg-white/10">检测中…</span>
-                <button id="btn-refresh" class="btn-secondary px-4 py-2 rounded-lg text-sm">刷新</button>
+            <div class="flex items-center gap-2 flex-shrink-0">
+                <span id="channel-state" class="px-3 py-1 rounded-full text-xs whitespace-nowrap bg-white/10">检测中…</span>
+                <button id="btn-refresh" class="btn-secondary px-4 py-2 rounded-lg text-sm whitespace-nowrap">刷新</button>
             </div>
         </div>
-        <dl class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5 text-sm">
-            <div class="bg-white/5 rounded-lg p-3">
+        <dl class="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-5 text-sm">
+            <div class="bg-white/5 rounded-lg p-3 min-w-0">
                 <dt class="text-cream/50 text-xs">待发送</dt>
                 <dd id="stat-pending" class="text-xl font-bold mt-1">-</dd>
             </div>
-            <div class="bg-white/5 rounded-lg p-3">
+            <div class="bg-white/5 rounded-lg p-3 min-w-0">
                 <dt class="text-cream/50 text-xs">已发送</dt>
                 <dd id="stat-sent" class="text-xl font-bold mt-1">-</dd>
             </div>
-            <div class="bg-white/5 rounded-lg p-3">
+            <div class="bg-white/5 rounded-lg p-3 min-w-0">
                 <dt class="text-cream/50 text-xs">已接收</dt>
                 <dd id="stat-received" class="text-xl font-bold mt-1">-</dd>
             </div>
-            <div class="bg-white/5 rounded-lg p-3">
+            <div class="bg-white/5 rounded-lg p-3 min-w-0">
                 <dt class="text-cream/50 text-xs">官网地址</dt>
                 <dd id="stat-site" class="text-sm font-medium mt-2 break-all">-</dd>
             </div>
@@ -42,33 +43,33 @@
     </div>
 
     <!-- 配置 -->
-    <div class="pixel-card rounded-xl p-6">
+    <div class="pixel-card rounded-xl p-5 sm:p-6 min-w-0">
         <h2 class="text-lg font-bold mb-4">通道配置</h2>
         <div class="space-y-4">
             {% for item in config_items %}
-            <div class="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6">
-                <div class="sm:w-56 flex-shrink-0">
-                    <label class="text-sm font-medium">{{ item.label }}</label>
-                    <p class="text-cream/45 text-xs mt-1 leading-relaxed">{{ item.description }}</p>
+            <div class="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-6 py-1 border-b border-white/5 last:border-0">
+                <div class="sm:w-52 flex-shrink-0 min-w-0">
+                    <label class="text-sm font-medium break-words">{{ item.label }}</label>
+                    <p class="text-cream/45 text-xs mt-1 leading-relaxed break-words">{{ item.description }}</p>
                 </div>
-                <div class="flex-1 max-w-lg">
+                <div class="flex-1 min-w-0">
                     {% if item.type == 'bool' %}
-                    <label class="inline-flex items-center gap-2 cursor-pointer">
+                    <label class="inline-flex items-center gap-2 cursor-pointer select-none">
                         <input type="checkbox" data-key="{{ item.key }}" data-type="bool"
-                               class="w-4 h-4" {% if item.value %}checked{% endif %}>
+                               class="w-4 h-4 flex-shrink-0" {% if item.value %}checked{% endif %}>
                         <span class="text-sm text-cream/70">开启</span>
                     </label>
                     {% elif item.type == 'password' %}
-                    <div class="flex gap-2">
+                    <div class="flex flex-wrap gap-2">
                         <input type="password" data-key="{{ item.key }}" data-type="password"
                                value="" autocomplete="new-password"
-                               class="input-field flex-1 px-3 py-2 rounded-lg text-sm" placeholder="留空不修改">
+                               class="input-field flex-1 min-w-0 px-3 py-2 rounded-lg text-sm" placeholder="留空不修改">
                         <button type="button" data-gen-token
                                 class="btn-secondary px-3 py-2 rounded-lg text-sm whitespace-nowrap">生成</button>
                     </div>
                     {% elif item.type == 'int' %}
                     <input type="number" data-key="{{ item.key }}" data-type="int"
-                           value="{{ item.value }}" class="input-field w-40 px-3 py-2 rounded-lg text-sm">
+                           value="{{ item.value }}" class="input-field w-32 px-3 py-2 rounded-lg text-sm">
                     {% else %}
                     <input type="text" data-key="{{ item.key }}" data-type="str"
                            value="{{ item.value }}" class="input-field w-full px-3 py-2 rounded-lg text-sm">
@@ -77,30 +78,37 @@
             </div>
             {% endfor %}
         </div>
-        <div class="flex flex-wrap gap-3 mt-6">
+        <div class="flex flex-wrap gap-3 mt-5">
             <button id="btn-save" class="btn-primary px-5 py-2 rounded-lg text-sm">保存配置</button>
             <button id="btn-test" class="btn-secondary px-5 py-2 rounded-lg text-sm">发送测试消息</button>
         </div>
-        <p class="text-cream/40 text-xs mt-3">
+        <p class="text-cream/40 text-xs mt-3 break-words">
             提示：开启「启用 Bot 群消息」并配置 Token 后，插件才能拉取消息；Token 修改后旧 Token 立即失效。
         </p>
     </div>
 
     <!-- 消息列表 -->
-    <div class="pixel-card rounded-xl p-6">
+    <div class="pixel-card rounded-xl p-5 sm:p-6 min-w-0">
         <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <h2 class="text-lg font-bold">消息记录</h2>
-            <div class="flex items-center gap-2">
-                <select id="filter-direction" class="input-field px-3 py-2 rounded-lg text-sm">
+            <div class="flex items-center gap-2 min-w-0">
+                <h2 class="text-lg font-bold whitespace-nowrap">消息记录</h2>
+                <span id="list-total" class="text-xs text-cream/50 whitespace-nowrap"></span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+                <select id="filter-direction" class="input-field px-3 py-2 rounded-lg text-sm w-36">
                     <option value="">全部</option>
                     <option value="out">官网 → 群</option>
                     <option value="in">群 → 官网</option>
                 </select>
-                <button id="btn-clear-out" class="btn-secondary px-3 py-2 rounded-lg text-sm">清空已发送</button>
+                <button id="btn-clear-out" class="btn-secondary px-3 py-2 rounded-lg text-sm whitespace-nowrap">清空已发送</button>
             </div>
         </div>
         <div id="message-list" class="space-y-3">
             <p class="text-cream/50 text-sm">加载中…</p>
+        </div>
+        <div class="flex items-center justify-center gap-3 mt-5">
+            <button id="btn-load-more" class="btn-secondary px-5 py-2 rounded-lg text-sm hidden">加载更多</button>
+            <span id="list-end" class="text-cream/40 text-xs hidden">已加载全部消息</span>
         </div>
     </div>
 </div>
@@ -111,13 +119,19 @@
 (function () {
     'use strict';
 
+    var PAGE_SIZE = 20;
     var DIR_LABEL = { out: '官网 → 群', in: '群 → 官网' };
-    var STATUS_LABEL = { pending: '待发送', sent: '已发送', received: '已接收', failed: '失败' };
+    var STATUS_LABEL = { pending: '待发送', sent: '已发送', received: '已接收', failed: '失败', resolved: '已处理' };
     var CATEGORY_LABEL = {
         pending_guide: '待审核 · 指南', pending_music: '待审核 · 音频',
         pending_building: '待审核 · 建筑', pending_background: '待审核 · 背景',
+        pending_bot: '待审核 · 假人', pending_game_account: '待审核 · 游戏账号',
         test: '测试', notice: '通知'
     };
+
+    var offset = 0;
+    var total = 0;
+    var loading = false;
 
     function esc(text) {
         var div = document.createElement('div');
@@ -125,20 +139,53 @@
         return div.innerHTML;
     }
 
-    function loadMessages() {
+    function listBox() { return document.getElementById('message-list'); }
+
+    function loadMessages(reset) {
+        if (loading) return;
+        loading = true;
+        if (reset) {
+            offset = 0;
+            listBox().innerHTML = '<p class="text-cream/50 text-sm">加载中…</p>';
+        }
         var dir = document.getElementById('filter-direction').value;
-        var url = '/admin/api/messages?limit=50' + (dir ? '&direction=' + encodeURIComponent(dir) : '');
+        var url = '/admin/api/messages?limit=' + PAGE_SIZE + '&offset=' + offset +
+            (dir ? '&direction=' + encodeURIComponent(dir) : '');
+
         fetch(url, { credentials: 'same-origin' })
             .then(function (res) { return res.json(); })
             .then(function (data) {
                 if (!data || !data.success) throw new Error('加载失败');
                 renderChannel(data);
-                renderList(data.messages || []);
+                total = data.total || 0;
+                var messages = data.messages || [];
+                offset += messages.length;
+
+                if (reset) listBox().innerHTML = '';
+                if (!messages.length && reset) {
+                    listBox().innerHTML = '<p class="text-cream/50 text-sm">暂无消息</p>';
+                } else {
+                    listBox().insertAdjacentHTML('beforeend', messages.map(renderItem).join(''));
+                }
+                renderFooter(messages.length, messages);
             })
             .catch(function () {
-                document.getElementById('message-list').innerHTML =
-                    '<p class="text-red-400 text-sm">消息加载失败，请刷新重试</p>';
-            });
+                if (reset) {
+                    listBox().innerHTML = '<p class="text-red-400 text-sm">消息加载失败，请刷新重试</p>';
+                }
+            })
+            .finally(function () { loading = false; });
+    }
+
+    function renderFooter(loaded, messages) {
+        var more = document.getElementById('btn-load-more');
+        var end = document.getElementById('list-end');
+        var reachedEnd = loaded === 0 || offset >= total;
+        var tail = messages.slice(-1)[0];
+        // 从新到旧排列时，offset >= total 即说明到底了
+        more.classList.toggle('hidden', reachedEnd);
+        end.classList.toggle('hidden', !reachedEnd || (!total && !tail));
+        document.getElementById('list-total').textContent = total ? '共 ' + total + ' 条' : '';
     }
 
     function renderChannel(data) {
@@ -147,7 +194,7 @@
         if (badge) {
             var enabled = channel.enabled;
             badge.textContent = enabled ? '已启用' : (channel.has_token ? '未启用（开关关闭）' : '未配置 Token');
-            badge.className = 'px-3 py-1 rounded-full text-xs ' +
+            badge.className = 'px-3 py-1 rounded-full text-xs whitespace-nowrap ' +
                 (enabled ? 'bg-green-500/20 text-green-300' : 'bg-yellow-500/20 text-yellow-300');
         }
         var stats = data.stats || {};
@@ -157,30 +204,40 @@
         document.getElementById('stat-site').textContent = channel.site_url || '-';
     }
 
-    function renderList(messages) {
-        var box = document.getElementById('message-list');
-        if (!messages.length) {
-            box.innerHTML = '<p class="text-cream/50 text-sm">暂无消息</p>';
-            return;
-        }
-        box.innerHTML = messages.map(function (m) {
-            var status = STATUS_LABEL[m.status] || m.status;
-            var dir = DIR_LABEL[m.direction] || m.direction;
-            var category = CATEGORY_LABEL[m.category] || m.category;
-            return '' +
-                '<div class="bg-white/5 rounded-lg p-4">' +
-                  '<div class="flex flex-wrap items-center gap-2 text-xs text-cream/50 mb-2">' +
-                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(dir) + '</span>' +
-                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(category) + '</span>' +
-                    '<span class="px-2 py-0.5 rounded bg-white/10">' + esc(status) + '</span>' +
-                    '<span class="ml-auto">' + esc(m.created_at) + '</span>' +
-                    '<button data-del="' + esc(m.id) + '" class="text-red-300 hover:text-red-200 ml-2">删除</button>' +
-                  '</div>' +
-                  (m.title ? '<p class="text-sm font-medium mb-1">' + esc(m.title) + '</p>' : '') +
-                  '<pre class="text-sm text-cream/80 whitespace-pre-wrap break-words m-0">' + esc(m.content) + '</pre>' +
-                  (m.sender ? '<p class="text-xs text-cream/40 mt-2">来源：' + esc(m.sender) + '</p>' : '') +
+    function renderItem(m) {
+        var status = STATUS_LABEL[m.status] || m.status;
+        var dir = DIR_LABEL[m.direction] || m.direction;
+        var category = CATEGORY_LABEL[m.category] || m.category;
+        var review = m.review;
+        var actions = '';
+        if (review) {
+            actions = '' +
+                '<div class="flex flex-wrap gap-2 mt-3 pt-3 border-t border-white/10">' +
+                  '<button data-review="approve" data-msg="' + esc(m.id) + '" ' +
+                    'data-url="' + esc(review.approve_url) + '" ' +
+                    'data-body="' + (review.action_body ? '1' : '0') + '" ' +
+                    'class="btn-primary px-4 py-1.5 rounded-lg text-xs">同意</button>' +
+                  '<button data-review="reject" data-msg="' + esc(m.id) + '" ' +
+                    'data-url="' + esc(review.reject_url) + '" ' +
+                    'data-body="' + (review.action_body ? '1' : '0') + '" ' +
+                    'class="btn-secondary px-4 py-1.5 rounded-lg text-xs">驳回</button>' +
+                  '<span class="text-cream/40 text-xs self-center">审核后该通知自动标记为已处理</span>' +
                 '</div>';
-        }).join('');
+        }
+        return '' +
+            '<div class="bg-white/5 rounded-lg p-4 min-w-0">' +
+              '<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-cream/50 mb-2">' +
+                '<span class="px-2 py-0.5 rounded bg-white/10 whitespace-nowrap">' + esc(dir) + '</span>' +
+                '<span class="px-2 py-0.5 rounded bg-white/10 whitespace-nowrap">' + esc(category) + '</span>' +
+                '<span class="px-2 py-0.5 rounded bg-white/10 whitespace-nowrap">' + esc(status) + '</span>' +
+                '<span class="ml-auto whitespace-nowrap">' + esc(m.created_at) + '</span>' +
+                '<button data-del="' + esc(m.id) + '" class="text-red-300 hover:text-red-200 ml-2 whitespace-nowrap">删除</button>' +
+              '</div>' +
+              (m.title ? '<p class="text-sm font-medium mb-1 break-words">' + esc(m.title) + '</p>' : '') +
+              '<pre class="text-sm text-cream/80 whitespace-pre-wrap break-words m-0 max-w-full">' + esc(m.content) + '</pre>' +
+              (m.sender ? '<p class="text-xs text-cream/40 mt-2 break-words">来源：' + esc(m.sender) + '</p>' : '') +
+              actions +
+            '</div>';
     }
 
     function saveConfig() {
@@ -188,7 +245,6 @@
         document.querySelectorAll('[data-key]').forEach(function (el) {
             var key = el.getAttribute('data-key');
             var type = el.getAttribute('data-type');
-            // 密码类（Token）留空表示不修改，避免把空值写回覆盖已有 Token
             if (type === 'password' && !el.value) return;
             var value;
             if (type === 'bool') value = el.checked;
@@ -204,12 +260,8 @@
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
-            if (data && data.success) {
-                Toast.success('配置已保存');
-                loadMessages();
-            } else {
-                Toast.error((data && data.message) || '保存失败');
-            }
+            if (data && data.success) { Toast.success('配置已保存'); loadMessages(true); }
+            else Toast.error((data && data.message) || '保存失败');
         })
         .catch(function () { Toast.error('网络错误，请重试'); });
     }
@@ -220,10 +272,8 @@
             .then(function (data) {
                 if (data && data.success) {
                     Toast.success(data.message || '测试消息已入队');
-                    loadMessages();
-                } else {
-                    Toast.error((data && data.message) || '发送失败');
-                }
+                    loadMessages(true);
+                } else Toast.error((data && data.message) || '发送失败');
             })
             .catch(function () { Toast.error('网络错误，请重试'); });
     }
@@ -236,7 +286,6 @@
                 if (!data || !data.success) throw new Error();
                 var input = btn.parentElement.querySelector('input[data-key="BOT_MESSAGE_TOKEN"]');
                 if (input) {
-                    // 展示明文便于复制到 AstrBot 配置；服务器已立即保存
                     input.type = 'text';
                     input.value = data.token;
                 }
@@ -245,25 +294,63 @@
             .catch(function () { Toast.error('生成失败，请重试'); });
     }
 
-    document.getElementById('btn-refresh').addEventListener('click', loadMessages);
+    function doReview(btn) {
+        var action = btn.getAttribute('data-review');
+        var url = btn.getAttribute('data-url');
+        var msgId = btn.getAttribute('data-msg');
+        var useBody = btn.getAttribute('data-body') === '1';
+        if (!url) return;
+        var tip = action === 'approve' ? '确定同意这条申请吗？' : '确定驳回这条申请吗？';
+        if (!confirm(tip)) return;
+
+        btn.disabled = true;
+        var opts = { method: 'POST', credentials: 'same-origin' };
+        if (useBody) {
+            opts.headers = { 'Content-Type': 'application/json' };
+            opts.body = JSON.stringify({ action: action });
+        } else if (action === 'reject') {
+            opts.headers = { 'Content-Type': 'application/json' };
+            opts.body = JSON.stringify({ reason: '' });
+        }
+
+        fetch(url, opts)
+            .then(function (res) { return res.json(); })
+            .then(function (data) {
+                if (!data || data.success === false) {
+                    throw new Error((data && data.message) || '操作失败');
+                }
+                return fetch('/admin/api/messages/' + msgId + '/resolve',
+                             { method: 'POST', credentials: 'same-origin' })
+                    .then(function () { Toast.success(action === 'approve' ? '已同意' : '已驳回'); })
+                    .then(function () { loadMessages(true); });
+            })
+            .catch(function (err) { Toast.error(err.message || '操作失败'); })
+            .finally(function () { btn.disabled = false; });
+    }
+
+    document.getElementById('btn-refresh').addEventListener('click', function () { loadMessages(true); });
     document.getElementById('btn-save').addEventListener('click', saveConfig);
     document.getElementById('btn-test').addEventListener('click', sendTest);
-    document.getElementById('filter-direction').addEventListener('change', loadMessages);
+    document.getElementById('btn-load-more').addEventListener('click', function () { loadMessages(false); });
+    document.getElementById('filter-direction').addEventListener('change', function () { loadMessages(true); });
 
     document.querySelectorAll('[data-gen-token]').forEach(function (btn) {
         btn.addEventListener('click', function () { genToken(btn); });
     });
 
-    document.getElementById('message-list').addEventListener('click', function (e) {
-        var btn = e.target.closest('[data-del]');
-        if (!btn) return;
+    listBox().addEventListener('click', function (e) {
+        var reviewBtn = e.target.closest('[data-review]');
+        if (reviewBtn) { doReview(reviewBtn); return; }
+
+        var delBtn = e.target.closest('[data-del]');
+        if (!delBtn) return;
         if (!confirm('确定删除这条消息吗？')) return;
-        fetch('/admin/api/messages/' + btn.getAttribute('data-del'), {
+        fetch('/admin/api/messages/' + delBtn.getAttribute('data-del'), {
             method: 'DELETE', credentials: 'same-origin'
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
-            if (data && data.success) { Toast.success('已删除'); loadMessages(); }
+            if (data && data.success) { Toast.success('已删除'); loadMessages(true); }
             else Toast.error((data && data.message) || '删除失败');
         })
         .catch(function () { Toast.error('网络错误，请重试'); });
@@ -279,13 +366,13 @@
         })
         .then(function (res) { return res.json(); })
         .then(function (data) {
-            if (data && data.success) { Toast.success('已清空 ' + (data.deleted || 0) + ' 条'); loadMessages(); }
+            if (data && data.success) { Toast.success('已清空 ' + (data.deleted || 0) + ' 条'); loadMessages(true); }
             else Toast.error('清空失败');
         })
         .catch(function () { Toast.error('网络错误，请重试'); });
     });
 
-    loadMessages();
+    loadMessages(true);
 })();
 </script>
 {% endblock %}

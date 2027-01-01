@@ -107,4 +107,40 @@ def bot_messages():
     )
     if not message_id:
         return _error('消息落库失败', 500)
-    return jsonify({'success': True, 'id': message_id})
+
+    # 回复发送者是否为官网管理员：机器人可据此决定是否放行管理指令
+    is_admin, user_exists = _lookup_admin(data)
+    return jsonify({
+        'success': True,
+        'id': message_id,
+        'is_admin': is_admin,
+        'user_exists': user_exists,
+    })
+
+
+def _lookup_admin(data):
+    """按 username / user_id 查询官网账号，返回 (是否管理员, 账号是否存在)。"""
+    username = str(data.get('username') or '').strip()
+    user_id = data.get('user_id')
+    if not username and not user_id:
+        return False, False
+    try:
+        from core.db import get_db
+        conn = get_db()
+        try:
+            if user_id:
+                row = conn.execute(
+                    "SELECT is_admin FROM users WHERE id = ?", (user_id,)
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT is_admin FROM users WHERE username = ? COLLATE NOCASE",
+                    (username,),
+                ).fetchone()
+        finally:
+            conn.close()
+    except Exception:
+        return False, False
+    if not row:
+        return False, False
+    return bool(row['is_admin']), True

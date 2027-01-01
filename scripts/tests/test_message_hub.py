@@ -206,3 +206,61 @@ def test_long_poll_returns_as_soon_as_message_arrives(client, bot_env):
     assert data['count'] == 1
     assert data['messages'][0]['content'] == '稍后到达的消息'
     assert elapsed < 2.5, f'长轮询未提前返回: {elapsed:.2f}s'
+
+
+def test_review_target_mapping():
+    """待审核消息能给出同意 / 驳回地址，音频走同一端点用请求体区分。"""
+    from services.message_hub import review_target
+
+    guide = review_target('pending_guide', 123)
+    assert guide['approve_url'] == '/admin/guides/123/approve'
+    assert guide['reject_url'] == '/admin/guides/123/reject'
+    assert guide['action_body'] is False
+
+    music = review_target('pending_music', '456')
+    assert music['approve_url'] == music['reject_url'] == '/admin/music/456/review'
+    assert music['action_body'] is True
+
+    bot = review_target('pending_bot', 9)
+    assert bot['approve_url'] == '/admin/api/bots/9/approve'
+
+    account = review_target('pending_game_account', 8)
+    assert account['approve_url'].endswith('/admin/api/game-accounts/applications/8/approve')
+
+    assert review_target('notice', 1) is None
+    assert review_target('pending_guide', None) is None
+
+
+def test_incoming_message_reports_admin_flag(client, bot_env):
+    """上报群消息时回复发送者是否为官网管理员。"""
+    from core.db import get_db
+
+    conn = get_db()
+    try:
+        admin = conn.execute(
+            "SELECT username FROM users WHERE is_admin = 1 LIMIT 1").fetchone()
+        normal = conn.execute(
+            "SELECT username FROM users WHERE is_admin = 0 LIMIT 1").fetchone()
+    finally:
+        conn.close()
+
+    headers = {'X-Bot-Token': TOKEN}
+    if admin:
+        data = client.post('/api/bot/messages',
+                           json={'content': '管理员消息', 'username': admin['username']},
+                           headers=headers).get_json()
+        assert data['is_admin'] is True
+        assert data['user_exists'] is True
+
+    if normal:
+        data = client.post('/api/bot/messages',
+                           json={'content': '普通用户消息', 'username': normal['username']},
+                           headers=headers).get_json()
+        assert data['is_admin'] is False
+        assert data['user_exists'] is True
+
+    data = client.post('/api/bot/messages',
+                       json={'content': '陌生人消息', 'username': '不存在的用户xyz'},
+                       headers=headers).get_json()
+    assert data['is_admin'] is False
+    assert data['user_exists'] is False

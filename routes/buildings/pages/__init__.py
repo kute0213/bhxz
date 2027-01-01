@@ -16,7 +16,7 @@ from services import buildings as buildings_service
 from services.mail import notify_admins_pending, review_pending as build_pending_html
 
 
-def _notify_admins_new_building(title, author_name):
+def _notify_admins_new_building(title, author_name, item_id=None):
     """通知所有管理员有新公共建筑待审核（邮件 + Bot 群消息，互不影响）。"""
     subject = f'[建筑审核] {author_name} 发布了「{title}」'
     body = (
@@ -28,7 +28,8 @@ def _notify_admins_new_building(title, author_name):
     notify_admins_pending('pending_building', subject, body, html)
 
     from services.message_hub import notify_pending
-    notify_pending('pending_building', title, author_name, action='提交')
+    notify_pending('pending_building', title, author_name,
+                   action='提交', item_id=item_id)
 
 
 def _render_building_page(my_mode=False, fav_mode=False):
@@ -123,6 +124,7 @@ def building_create():
         conn = get_db()
         try:
             now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+            building_id = next_id()
             conn.execute(
                 """
                 INSERT INTO public_buildings
@@ -130,11 +132,11 @@ def building_create():
                  status, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
                 """,
-                (next_id(), title, warp_name, description, usage_info, notes, tags,
+                (building_id, title, warp_name, description, usage_info, notes, tags,
                  user['id'], now, now),
             )
             conn.commit()
-            _notify_admins_new_building(title, user['username'])
+            _notify_admins_new_building(title, user['username'], item_id=building_id)
             return _respond('公共建筑已提交，等待管理员审核', 'success',
                             redirect_to=url_for('buildings.building_list_my'))
         except Exception as e:

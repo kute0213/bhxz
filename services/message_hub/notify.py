@@ -19,6 +19,8 @@ CATEGORY_LABELS = {
     'pending_music': '大喇叭音频',
     'pending_building': '公共建筑',
     'pending_background': '背景图片',
+    'pending_bot': '假人申请',
+    'pending_game_account': '游戏账号申请',
 }
 
 # 分类 → 该类型的独立开关（关闭后只有这一类不推送）
@@ -27,6 +29,8 @@ CATEGORY_SWITCHES = {
     'pending_music': 'BOT_NOTIFY_MUSIC',
     'pending_building': 'BOT_NOTIFY_BUILDING',
     'pending_background': 'BOT_NOTIFY_BACKGROUND',
+    'pending_bot': 'BOT_NOTIFY_BOT',
+    'pending_game_account': 'BOT_NOTIFY_GAME_ACCOUNT',
 }
 
 
@@ -50,7 +54,7 @@ def bot_enabled_for(category):
     return True
 
 
-def notify_pending(category, title, author, action='提交', extra=None):
+def notify_pending(category, title, author, action='提交', extra=None, item_id=None):
     """推送一条「新的待审核内容」群消息。
 
     Args:
@@ -59,6 +63,7 @@ def notify_pending(category, title, author, action='提交', extra=None):
         author:   提交者用户名
         action:   动作描述（提交 / 申请公开 / 更新），用于文案
         extra:    可选的附加字段（会序列化进 payload，供机器人扩展使用）
+        item_id:  对应业务记录的 ID；写入 payload 后，后台可直接「一键同意 / 驳回」
 
     任何异常都在内部吞掉，绝不能因为通知失败影响主业务流程。
     """
@@ -74,6 +79,8 @@ def notify_pending(category, title, author, action='提交', extra=None):
         f'请前往管理后台审核。'
     )
     payload = {'category': category, 'title': title, 'author': author, 'action': action}
+    if item_id:
+        payload['item_id'] = item_id
     if extra:
         payload.update(extra)
     try:
