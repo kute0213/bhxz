@@ -41,3 +41,25 @@ def notify_admins(subject: str, body: str, html: str) -> None:
         return
     for admin in admins:
         email_service.send(admin['email'], subject, body, html)
+
+
+# 待审核分类 → 邮件独立开关（与群消息开关互不影响）
+PENDING_EMAIL_SWITCHES = {
+    'pending_guide': 'EMAIL_NOTIFY_GUIDE',
+    'pending_music': 'EMAIL_NOTIFY_MUSIC',
+    'pending_building': 'EMAIL_NOTIFY_BUILDING',
+}
+
+
+def notify_admins_pending(category: str, subject: str, body: str, html: str) -> None:
+    """待审核内容的邮件通知统一入口（受总开关 + 分类开关控制）。
+
+    与群消息通道完全独立：邮件关闭不会影响群消息，反之亦然。
+    """
+    from config import get_config_value
+    if not get_config_value('EMAIL_NOTIFY_PENDING', True):
+        return
+    switch = PENDING_EMAIL_SWITCHES.get(category)
+    if switch and not get_config_value(switch, True):
+        return
+    notify_admins(subject, body, html)

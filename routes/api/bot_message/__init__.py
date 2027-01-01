@@ -3,8 +3,11 @@
 路由：``/api/bot/messages``（Token 认证，不走表单 CSRF）
 
   GET  机器人拉取待发送消息（官网 → 群），取走后立即标记为已发送
-       查询参数：limit（1-100，默认 20）
-       返回：{"success": true, "count": n, "messages": [{id, channel, category, title, content, payload, created_at}]}
+       查询参数：limit（1-100，默认 20）、wait（长轮询秒数，0-25，默认 0）
+       返回：{"success": true, "count": n, "messages": [{id, channel, category, title, content, payload, created_at}], "stats": {...}}
+
+       wait > 0 时若队列为空会挂起等待，**一旦有新消息立刻返回**，
+       避免「消息已经产生但机器人要等下一个轮询周期」的延迟；默认 0 表示立即返回。
 
   POST 机器人上报收到的群消息（群 → 官网，当前仅落库展示，为后续指令交互预留）
        请求体：{"content": "...", "sender": "...", "group_id": "...", "category": "notice", "title": ""}
@@ -29,6 +32,9 @@ from services.message_hub import (
 
 bot_message_bp = Blueprint('bot_message', __name__, url_prefix='/api/bot')
 
+# 长轮询上限（秒）：避免长期占用 Waitress 工作线程
+MAX_WAIT_SECONDS = 25
+
 
 def _extract_token():
     """从请求头读取 Token（HTTP 头大小写不敏感）。"""
@@ -40,6 +46,24 @@ def _extract_token():
 
 def _error(message, status):
     return jsonify({'success': False, 'message': message}), status
+
+
+def _collect(limit, wait_seconds):
+    """取待发送消息；wait_seconds > 0 时做长轮询，有新消息立即返回。"""
+    import time
+
+    if wait_seconds <= 0:
+        return pull_pending(limit)
+
+    deadline = time.monotonic() + min(wait_seconds, MAX_WAIT_SECONDS)
+    while True:
+        messages = pull_pending(limit)
+        if messages:
+            return messages
+        if time.monotonic() >= deadline:
+            return []
+        # 仅在“队列为空”时短暂让出 CPU，消息一产生就会立刻返回
+        time.sleep(0.4)
 
 
 @bot_message_bp.route('/messages', methods=['GET', 'POST'])
@@ -56,7 +80,11 @@ def bot_messages():
             limit = int(request.args.get('limit', 20))
         except (TypeError, ValueError):
             limit = 20
-        messages = pull_pending(limit)
+        try:
+            wait_seconds = float(request.args.get('wait', 0) or 0)
+        except (TypeError, ValueError):
+            wait_seconds = 0
+        messages = _collect(limit, wait_seconds)
         return jsonify({
             'success': True,
             'count': len(messages),

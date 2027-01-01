@@ -24,6 +24,7 @@ from .store import (
     STATUS_RECEIVED,
     STATUS_SENT,
     clear_messages,
+    cleanup_expired,
     count_messages,
     delete_message,
     enqueue,
@@ -39,8 +40,8 @@ __all__ = [
     'STATUS_FAILED', 'CATEGORY_LABELS',
     'enqueue', 'pull_pending', 'record_incoming', 'list_messages',
     'count_messages', 'delete_message', 'clear_messages', 'stats',
-    'notify_pending', 'verify_token', 'is_enabled', 'site_base_url',
-    'get_token', 'generate_token',
+    'cleanup_expired', 'notify_pending', 'verify_token', 'is_enabled',
+    'site_base_url', 'get_token', 'generate_token',
 ]
 
 

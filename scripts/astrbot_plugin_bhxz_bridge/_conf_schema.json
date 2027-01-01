@@ -36,8 +36,8 @@
   },
   "poll_interval": {
     "type": "int",
-    "description": "拉取间隔（秒，最小 5）",
-    "default": 30
+    "description": "长轮询等待上限（秒，最小 3）。有新消息会立即返回，不会等满该时间",
+    "default": 10
   },
   "upload_group_messages": {
     "type": "bool",

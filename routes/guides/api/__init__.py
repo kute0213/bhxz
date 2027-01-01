@@ -65,41 +65,25 @@ def _slugify(text):
 
 
 def _notify_admins_new_guide(title, author_name, is_edit=False):
-    """异步通知所有管理员有新指南提交（不阻塞请求）。
+    """通知所有管理员有新指南提交（不阻塞请求）。
 
-    邮件与 Bot 群消息是两条独立通道：任意一条关闭都不影响另一条。
+    邮件与 Bot 群消息是两条独立通道：各自的开关互相不影响。
     """
     if email_service.is_enabled():
-        _send_guide_mail(title, author_name, is_edit)
+        from services.mail import notify_admins_pending
+        action = '修改了' if is_edit else '提交了'
+        subject = f'[指南审核] {author_name} {action}「{title}」'
+        body = (
+            f'管理员您好，\n\n'
+            f'用户 {author_name} {action}服务器指南「{title}」。\n'
+            f'请尽快前往管理后台审核。\n'
+        )
+        notify_admins_pending('pending_guide', subject, body,
+                              build_pending_html(title, author_name, is_edit=is_edit))
 
     from services.message_hub import notify_pending
     notify_pending('pending_guide', title, author_name,
                    action='修改' if is_edit else '提交')
-
-
-def _send_guide_mail(title, author_name, is_edit=False):
-    """向所有配置了邮箱的管理员发送指南待审核邮件。"""
-    conn = get_db()
-    try:
-        admins = conn.execute(
-            "SELECT email FROM users WHERE is_admin = 1 AND email IS NOT NULL AND email != ''"
-        ).fetchall()
-    finally:
-        conn.close()
-
-    if not admins:
-        return
-
-    action = '修改了' if is_edit else '提交了'
-    subject = f'[指南审核] {author_name} {action}「{title}」'
-    body = (
-        f'管理员您好，\n\n'
-        f'用户 {author_name} {action}服务器指南「{title}」。\n'
-        f'请尽快前往管理后台审核。\n'
-    )
-    html = build_pending_html(title, author_name, is_edit=is_edit)
-    for admin in admins:
-        email_service.send(admin['email'], subject, body, html)
 
 
 def _ensure_unique_slug(conn, base_slug, exclude_id=None):

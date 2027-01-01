@@ -107,7 +107,7 @@ def _close_upload_stream(upload_file):
 
 def notify_admins_pending_music(title, username):
     """通知所有管理员有新的音频公开申请待审核（邮件 + Bot 群消息）。"""
-    from services.mail import notify_admins, review_pending as build_pending_html
+    from services.mail import notify_admins_pending, review_pending as build_pending_html
     subject = f'[音频审核] {username} 申请公开「{title}」'
     body = (
         f'管理员您好，\n\n'
@@ -115,7 +115,7 @@ def notify_admins_pending_music(title, username):
         f'请尽快前往管理后台审核。\n'
     )
     html = build_pending_html(title, username, '一条大喇叭音频公开申请')
-    notify_admins(subject, body, html)
+    notify_admins_pending('pending_music', subject, body, html)
 
     from services.message_hub import notify_pending
     notify_pending('pending_music', title, username, action='申请公开')

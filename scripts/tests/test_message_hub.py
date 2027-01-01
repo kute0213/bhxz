@@ -125,3 +125,84 @@ def test_admin_page_requires_login(client):
     """消息中心页面只对管理员开放。"""
     resp = client.get('/admin/messages')
     assert resp.status_code in (301, 302, 401, 403)
+
+
+def test_messages_live_in_dedicated_duckdb():
+    """消息必须存放在独立 DuckDB 库，而不是主站 SQLite。"""
+    from services.message_hub import store
+
+    assert store.DB_PATH.endswith('message_hub.duckdb')
+    assert 'uploads' in store.DB_PATH.replace('\\', '/')
+    # 主站建表语句里不再包含 bot_messages
+    from core.db import schema
+    source = open(schema.__file__, encoding='utf-8').read()
+    assert 'CREATE TABLE IF NOT EXISTS bot_messages' not in source
+
+
+def test_bot_category_switch(bot_env):
+    """每个待审核类型都有独立的群消息开关。"""
+    from services.message_hub import notify_pending
+
+    bot_env['BOT_NOTIFY_GUIDE'] = False
+    notify_pending('pending_guide', '关闭的指南', '作者')
+    notify_pending('pending_music', '开启的音频', '作者')
+
+    categories = [row['category'] for row in store.list_messages('out', 10)]
+    assert 'pending_guide' not in categories
+    assert 'pending_music' in categories
+
+
+def test_pending_email_switch(bot_env, monkeypatch):
+    """邮件通道与群消息通道分开控制，且支持按类型开关。"""
+    import services.mail as mail
+
+    calls = []
+    monkeypatch.setattr(mail, 'notify_admins', lambda s, b, h: calls.append(s))
+
+    bot_env['EMAIL_NOTIFY_PENDING'] = False
+    mail.notify_admins_pending('pending_guide', '主题', '正文', '<p></p>')
+    assert calls == []
+
+    bot_env['EMAIL_NOTIFY_PENDING'] = True
+    bot_env['EMAIL_NOTIFY_GUIDE'] = False
+    mail.notify_admins_pending('pending_guide', '主题', '正文', '<p></p>')
+    assert calls == []
+
+    bot_env['EMAIL_NOTIFY_GUIDE'] = True
+    mail.notify_admins_pending('pending_guide', '主题', '正文', '<p></p>')
+    assert calls == ['主题']
+
+
+def test_cleanup_expired_messages(bot_env):
+    """按保留天数清理历史消息，0 表示不清理。"""
+    from datetime import datetime, timedelta
+
+    from services.message_hub import cleanup_expired
+
+    store.enqueue('过期消息')
+    old = datetime.now() - timedelta(days=40)
+    with store._conn_lock:
+        store._get_conn().execute(
+            "UPDATE bot_messages SET created_at = ?", (old,))
+
+    assert cleanup_expired(0) == 0
+    assert store.count_messages() == 1
+    assert cleanup_expired(30) == 1
+    assert store.count_messages() == 0
+
+
+def test_long_poll_returns_as_soon_as_message_arrives(client, bot_env):
+    """wait 长轮询：无消息时挂起，一旦有新消息立即返回（不等满超时）。"""
+    import threading
+    import time
+
+    threading.Timer(0.3, lambda: store.enqueue('稍后到达的消息')).start()
+    started = time.time()
+    resp = client.get('/api/bot/messages?wait=3',
+                      headers={'Authorization': f'Bearer {TOKEN}'})
+    elapsed = time.time() - started
+
+    data = resp.get_json()
+    assert data['count'] == 1
+    assert data['messages'][0]['content'] == '稍后到达的消息'
+    assert elapsed < 2.5, f'长轮询未提前返回: {elapsed:.2f}s'

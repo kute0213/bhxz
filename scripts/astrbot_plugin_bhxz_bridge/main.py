@@ -127,13 +127,19 @@ class BhxzBridge(Star):
                 raise
             except Exception as exc:  # 任何异常都不允许中断轮询
                 logger.warning(f'[{PLUGIN_NAME}] 拉取消息失败: {exc}')
-            interval = max(5, int(self.config.get('poll_interval') or 30))
-            await asyncio.sleep(interval)
+                await asyncio.sleep(3)
+                continue
+            # 长轮询已经“有新消息立即返回”，这里只需极小间隔衔接下一轮，
+            # 不再人为等满一个轮询周期，消息几乎是实时送达的。
+            await asyncio.sleep(1)
 
     async def _poll_once(self):
         base = _build_base_url(self.config)
-        url = f'{base}/api/bot/messages?limit=20'
-        async with self._session.get(url, headers=self._headers(), timeout=15) as resp:
+        interval = max(3, int(self.config.get('poll_interval') or 10))
+        wait = max(0, min(interval - 1, 25))
+        url = f'{base}/api/bot/messages?limit=20&wait={wait}'
+        timeout = aiohttp.ClientTimeout(total=wait + 15)
+        async with self._session.get(url, headers=self._headers(), timeout=timeout) as resp:
             if resp.status == 401:
                 logger.error(f'[{PLUGIN_NAME}] 认证失败，请检查 Token')
                 return
@@ -211,6 +217,6 @@ class BhxzBridge(Star):
         session = _build_session(self.config) or '（未配置）'
         yield event.plain_result(
             f'滨海小镇消息桥\n官网：{base}\n目标会话：{session}\n'
-            f'轮询：每 {max(5, int(self.config.get("poll_interval") or 30))} 秒\n'
+            f'长轮询：{max(3, int(self.config.get("poll_interval") or 10))} 秒（有新消息立即返回）\n'
             f'上报群消息：{"开启" if self.config.get("upload_group_messages") else "关闭"}'
         )

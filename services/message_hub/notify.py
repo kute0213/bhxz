@@ -21,15 +21,33 @@ CATEGORY_LABELS = {
     'pending_background': '背景图片',
 }
 
+# 分类 → 该类型的独立开关（关闭后只有这一类不推送）
+CATEGORY_SWITCHES = {
+    'pending_guide': 'BOT_NOTIFY_GUIDE',
+    'pending_music': 'BOT_NOTIFY_MUSIC',
+    'pending_building': 'BOT_NOTIFY_BUILDING',
+    'pending_background': 'BOT_NOTIFY_BACKGROUND',
+}
 
-def _enabled():
-    """待审核推送是否开启（总开关 + 该场景开关）。"""
+
+def _flag(key, default=True):
     try:
         from config import get_config_value
-        return bool(get_config_value('BOT_MESSAGE_ENABLED', False)) and \
-            bool(get_config_value('BOT_NOTIFY_PENDING', True))
+        return bool(get_config_value(key, default))
     except Exception:
+        return default
+
+
+def bot_enabled_for(category):
+    """某个分类是否需要推送群消息（通道开关 + 总开关 + 分类开关）。"""
+    if not _flag('BOT_MESSAGE_ENABLED', False):
         return False
+    if not _flag('BOT_NOTIFY_PENDING', True):
+        return False
+    switch = CATEGORY_SWITCHES.get(category)
+    if switch and not _flag(switch, True):
+        return False
+    return True
 
 
 def notify_pending(category, title, author, action='提交', extra=None):
@@ -44,7 +62,7 @@ def notify_pending(category, title, author, action='提交', extra=None):
 
     任何异常都在内部吞掉，绝不能因为通知失败影响主业务流程。
     """
-    if not _enabled():
+    if not bot_enabled_for(category):
         return 0
 
     label = CATEGORY_LABELS.get(category, '内容')

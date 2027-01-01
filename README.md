@@ -181,7 +181,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **防火墙**：IP / 账号封禁、白名单、可疑访问拦截、DDoS 防护、API 限流。
 - **日志中心**：全局日志、严重错误日志、模块日志，SSE 实时推送与按来源过滤。
 - **访问日志抓取**、**广播邮件**、**公开路径映射**、**模组介绍**、**自动维护备份**。
-- **消息中心**：独立的邮件 / Bot 群消息收发管理页。官网把待发送消息写入队列，AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群；待审核内容（指南 / 音频 / 建筑 / 背景）会自动入队，服务器离线时消息保留在队列中。
+- **消息中心**：独立的邮件 / Bot 群消息收发管理页。消息存放在**独立 DuckDB 库** `uploads/db/message_hub.duckdb`（与主站 SQLite、防火墙库隔离），按 `MESSAGE_RETENTION_DAYS` 由自动维护定时清理。邮件与群消息是两条完全独立的通道，且指南 / 音频 / 建筑 / 背景四类待审核内容各有单独开关。AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群，支持长轮询（有新消息立即返回，不做无谓等待）。
 
 ## 群消息机器人（AstrBot 插件）
 
@@ -207,6 +207,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 | IP 封禁 | `FIREWALL_WHITELIST`、`AUTO_BAN_*` |
 | 内容注入 / 可疑访问 / DDoS / API 防火墙 | `CONTENT_INJECTION_*`、`SUSPICIOUS_BLOCK_*`、`DDOS_GUARD_*`、`API_RATE_LIMIT_*` |
 | 邮件配置 | `EMAIL_ENABLED`、`SMTP_*`、`SMTP_SENDER_NAME` |
+| 消息中心 | `BOT_MESSAGE_ENABLED`、`BOT_MESSAGE_TOKEN`、`BOT_NOTIFY_*`、`EMAIL_NOTIFY_*`、`MESSAGE_RETENTION_DAYS`、`BOT_MESSAGE_QUEUE_LIMIT` |
 | 音频直播 | `LIVE_MAX_LOOP_PER_USER` |
 | 列表分页 | `BUILDINGS_PER_PAGE`、`MUSIC_PER_PAGE`、`GUIDES_PER_PAGE` 等 |
 | 指南资源 | `GUIDE_RESOURCE_MAX_MB` |
@@ -268,7 +269,7 @@ app.py ──→ routes/（HTTP 薄层）──→ services/（纯业务逻辑�
 - **安全标头**：统一 `after_request` 下发 `X-Content-Type-Options` / `X-Frame-Options` / `Referrer-Policy` / `Permissions-Policy` / CSP / HSTS。功能权限只使用 `Permissions-Policy`（全站放行本域麦克风供直播录音），**不再同时下发旧版 `Feature-Policy`**，避免浏览器告警「Some features are specified in both Feature-Policy and Permissions-Policy」。
 - **防火墙**：DuckDB 高性能引擎，WSGI 入口先于业务逻辑拦截；支持 DDoS、SQL 注入、XSS、路径穿越、命令注入、敏感文件探测、恶意 UA 检测与自动封禁。
 - **API 限流**：按 IP 计数，超限返回 429；刷新页面自动重置。
-- **自动维护**：每日定时备份 `/uploads/`（含 SQLite / DuckDB 一致快照），按保留数量清理旧备份与日志。
+- **自动维护**：每日定时备份 `/uploads/`（含 SQLite / DuckDB 一致快照），按保留数量清理旧备份与日志；每 30 分钟清理过期被驳回内容与消息中心历史消息（`MESSAGE_RETENTION_DAYS`）。
 - **日志**：全局日志、严重错误日志（只保留最后一次）、模块独立日志；启动时自动清空。
 - **部署**：Windows / Linux 面板部署见 [docs/mcsm-deploy.md](docs/mcsm-deploy.md)；安全评估见 [docs/SECURITY_REPORT.md](docs/SECURITY_REPORT.md)。
 

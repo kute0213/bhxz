@@ -19,6 +19,11 @@
 
 ### 变更
 
+* **消息中心改用独立 DuckDB**（`services/message_hub/store.py`、`core/db/schema.py`）：消息不再写入主站 SQLite，改为独立库 `uploads/db/message_hub.duckdb`（单连接 + 可重入锁）；旧库中的 `bot_messages` 会在首次启动时自动迁移并删除，主站建表语句同步移除该表。
+* **消息随自动维护清理**（`services/cleanup_service/`、`config.py`）：`cleanup_all()` 新增消息清理，每 30 分钟按 `MESSAGE_RETENTION_DAYS`（默认 30 天，0 = 永久保留）删除历史消息。
+* **邮件与群消息分开设置**（`config.py`、`services/mail/`、`services/message_hub/notify.py`）：新增 `EMAIL_NOTIFY_PENDING` 与 `BOT_NOTIFY_PENDING` 两条独立总开关，以及按类型独立开关 `EMAIL_NOTIFY_GUIDE` / `EMAIL_NOTIFY_MUSIC` / `EMAIL_NOTIFY_BUILDING`、`BOT_NOTIFY_GUIDE` / `BOT_NOTIFY_MUSIC` / `BOT_NOTIFY_BUILDING` / `BOT_NOTIFY_BACKGROUND`；邮件统一走 `notify_admins_pending()`，与群消息互不影响。
+* **消息实时送达**（`routes/api/bot_message/`、`scripts/astrbot_plugin_bhxz_bridge/`）：`GET /api/bot/messages` 新增 `wait` 长轮询参数（0-25 秒），队列为空时才挂起，**一有新消息立即返回**；插件改为长轮询衔接，默认 `poll_interval` 由 30 秒降到 10 秒，不再人为等满轮询周期。
+
 * **简化一键更新脚本**（`update.py`）：不再查询 commit SHA，始终直接下载分支最新归档，少一次网络请求也不会因 SHA 查询失败而降级；探测与下载请求统一带 `Cache-Control: no-cache` / `Pragma: no-cache`，尽量避免镜像 / CDN 返回缓存旧包。
 * **一键更新不再降级回退**（`update.py`）：删除 `main` → `master` 的分支回退与「逐个镜像 × 逐个分支」续试，只用测速最快的镜像下载一次；测速或下载任一环节失败就完全重新执行整轮流程（重新测速 + 重新下载）。
 * **一键更新改为无限重试**（`update.py`）：`UPDATE_ATTEMPTS` 默认 `None`（无限），每轮失败后按 `2s → 15s` 线性退避再整轮重来，`Ctrl+C` 可中止；`main(max_rounds=...)` 仍可显式限制轮数，便于测试。

@@ -93,10 +93,32 @@ def cleanup_expired_rejected_backgrounds():
         conn.close()
 
 
+def cleanup_expired_messages():
+    """按保留天数清理消息中心（DuckDB）中的历史消息。
+
+    保留天数由「系统设置 → 消息中心 → 消息保留天数」控制，0 表示永久保留。
+    """
+    try:
+        from config import get_config_value
+        days = int(get_config_value('MESSAGE_RETENTION_DAYS', 30) or 0)
+        if days <= 0:
+            return 0
+        from services.message_hub import cleanup_expired
+        deleted = cleanup_expired(days)
+        if deleted:
+            log_module('cleanup', 'INFO', 'Cleanup',
+                       f'自动清理过期消息 {deleted} 条（保留 {days} 天）')
+        return deleted
+    except Exception as e:
+        log_module('cleanup', 'ERROR', 'Cleanup', '清理过期消息失败', error=str(e))
+        return 0
+
+
 def cleanup_all():
-    """执行全部过期被驳回内容的清理。"""
+    """执行全部过期数据的清理（被驳回内容 + 消息中心历史消息）。"""
     cleanup_expired_rejected_guides()
     cleanup_expired_rejected_backgrounds()
+    cleanup_expired_messages()
 
 
 # 统一任务注册表：每 SCHEDULE_INTERVAL 秒执行一次清理

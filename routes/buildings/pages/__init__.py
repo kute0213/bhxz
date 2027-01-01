@@ -13,7 +13,7 @@ from core.shared.ip import get_client_ip
 from routes.buildings import buildings_bp
 from routes.community.helpers import _respond, _is_ajax
 from services import buildings as buildings_service
-from services.mail import notify_admins, review_pending as build_pending_html
+from services.mail import notify_admins_pending, review_pending as build_pending_html
 
 
 def _notify_admins_new_building(title, author_name):
@@ -25,7 +25,7 @@ def _notify_admins_new_building(title, author_name):
         f'请尽快前往管理后台审核。\n'
     )
     html = build_pending_html(title, author_name, '一个公共建筑')
-    notify_admins(subject, body, html)
+    notify_admins_pending('pending_building', subject, body, html)
 
     from services.message_hub import notify_pending
     notify_pending('pending_building', title, author_name, action='提交')

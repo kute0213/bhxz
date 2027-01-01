@@ -1544,11 +1544,14 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 
 ### 13.2 拉取待发送消息（官网 → 群）
 
-`GET /api/bot/messages?limit=20`
+`GET /api/bot/messages?limit=20&wait=0`
 
 | 参数 | 类型 | 说明 |
 | --- | --- | --- |
 | `limit` | int | 1-100，默认 20，超出范围自动收敛 |
+| `wait` | float | 长轮询秒数，0-25，默认 0（立即返回）。队列为空时挂起等待，**一旦有新消息立刻返回**，不会等满整个超时 |
+
+消息存放在独立 DuckDB 库 `uploads/db/message_hub.duckdb`（与主站 SQLite、防火墙库隔离），按 `MESSAGE_RETENTION_DAYS` 随自动维护清理。
 
 响应：拉取到的消息立即被标记为 `sent`，重复拉取不会返回同一条。
 
@@ -1599,7 +1602,9 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 | `pending_background` | 背景图片上传完成进入待审核 |
 | `test` | 后台「消息中心 → 发送测试消息」 |
 
-受 `BOT_MESSAGE_ENABLED`（总开关）与 `BOT_NOTIFY_PENDING`（待审核推送）双重控制；队列长度受 `BOT_MESSAGE_QUEUE_LIMIT` 限制，超出时丢弃最旧的待发送消息。
+受 `BOT_MESSAGE_ENABLED`（通道总开关）与 `BOT_NOTIFY_PENDING`（待审核总开关）及**各类型独立开关**（`BOT_NOTIFY_GUIDE` / `BOT_NOTIFY_MUSIC` / `BOT_NOTIFY_BUILDING` / `BOT_NOTIFY_BACKGROUND`）控制；队列长度受 `BOT_MESSAGE_QUEUE_LIMIT` 限制，超出时丢弃最旧的待发送消息。
+
+邮件通道完全独立，由 `EMAIL_NOTIFY_PENDING`（总开关）与 `EMAIL_NOTIFY_GUIDE` / `EMAIL_NOTIFY_MUSIC` / `EMAIL_NOTIFY_BUILDING` 单独控制，关闭邮件不影响群消息。
 
 ## 14. 附录：路由文件索引
 
