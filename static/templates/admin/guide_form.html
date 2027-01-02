@@ -104,7 +104,7 @@
                 return;
             }
             if (typeof Toast !== 'undefined') Toast.success(res.data.message || '保存成功');
-            setTimeout(function () { location.href = res.data.redirect || '/admin/guides'; }, 500);
+            setTimeout(function () { window.softNavigate(res.data.redirect || '/admin/guides'); }, 500);
         })
         .catch(function () {
             btn.disabled = false;

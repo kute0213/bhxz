@@ -97,8 +97,7 @@
             <h2 class="text-lg font-bold mb-3 flex items-center gap-2">
                 <i data-lucide="history" class="w-5 h-5 text-sky-600"></i>我的申请
             </h2>
-            {% if my_applications %}
-            <div class="space-y-3">
+            <div id="my-apps-list" class="space-y-3{% if not my_applications %} hidden{% endif %}">
                 {% set STATUS = {'pending': '待审核', 'approved': '已生成', 'rejected': '已驳回', 'killed': '已下线'} %}
                 {% for a in my_applications %}
                 <div class="pixel-card rounded-xl p-4">
@@ -122,11 +121,9 @@
                 </div>
                 {% endfor %}
             </div>
-            {% else %}
-            <div class="pixel-card rounded-xl p-8 text-center text-muted text-sm">
+            <div id="my-apps-empty" class="pixel-card rounded-xl p-8 text-center text-muted text-sm{% if my_applications %} hidden{% endif %}">
                 还没有提交过假人申请
             </div>
-            {% endif %}
         </div>
     </div>
 </section>
@@ -268,6 +265,60 @@
             });
     });
 
+    var STATUS_TEXT = { pending: '待审核', approved: '已生成', rejected: '已驳回', killed: '已下线' };
+
+    function esc(text) {
+        return String(text == null ? '' : text)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function renderApp(a) {
+        var card = document.createElement('div');
+        card.className = 'pixel-card rounded-xl p-4';
+        var html =
+            '<div class="flex flex-wrap items-center justify-between gap-2 mb-2">' +
+                '<div class="flex items-center gap-2 min-w-0">' +
+                    '<span class="font-semibold truncate">' + esc(a.bot_name) + '</span>' +
+                    '<span class="status-badge status-' + esc(a.status) + '">' + esc(STATUS_TEXT[a.status] || a.status) + '</span>' +
+                '</div>' +
+                '<span class="text-xs text-muted">' + esc(a.created_at) + '</span>' +
+            '</div>' +
+            '<div class="text-xs text-muted flex flex-wrap gap-x-5 gap-y-1">' +
+                '<span>坐标：' + Number(a.pos_x).toFixed(3) + ', ' + Number(a.pos_y).toFixed(3) + ', ' + Number(a.pos_z).toFixed(3) + '</span>' +
+                '<span>下线时间：' + esc(a.offline_at) + '</span>' +
+            '</div>';
+        if (a.status === 'rejected' && a.reject_reason) {
+            html += '<p class="text-xs text-red-600 mt-2">驳回原因：' + esc(a.reject_reason) + '</p>';
+        }
+        if (a.last_error) {
+            html += '<p class="text-xs text-amber-600 mt-2">最近错误：' + esc(a.last_error) + '</p>';
+        }
+        card.innerHTML = html;
+        return card;
+    }
+
+    // 我的申请：接口刷新，不整页重载
+    function refreshApplications() {
+        return fetch('/api/bots/applications', {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+            if (!d || !d.success) return;
+            var list = document.getElementById('my-apps-list');
+            var empty = document.getElementById('my-apps-empty');
+            if (!list) return;
+            var apps = d.applications || [];
+            list.innerHTML = '';
+            apps.forEach(function (a) { list.appendChild(renderApp(a)); });
+            list.classList.toggle('hidden', apps.length === 0);
+            if (empty) empty.classList.toggle('hidden', apps.length > 0);
+        })
+        .catch(function () {});
+    }
+
     document.getElementById('bot-apply-form').addEventListener('submit', function (e) {
         e.preventDefault();
         var name = document.getElementById('bot-name').value.trim();
@@ -303,7 +354,12 @@
             .then(function (d) {
                 if (d.success) {
                     Toast.success(d.message);
-                    setTimeout(function () { location.reload(); }, 1200);
+                    // 重置表单并通过接口刷新「我的申请」，不整页重载
+                    document.getElementById('bot-apply-form').reset();
+                    applyBtn.disabled = false;
+                    applyBtn.innerHTML = '<i data-lucide="send" class="w-4 h-4"></i>提交申请';
+                    if (window.lucide) lucide.createIcons({ targets: [applyBtn] });
+                    refreshApplications();
                 } else {
                     Toast.error(d.message || '提交失败');
                     applyBtn.disabled = false;

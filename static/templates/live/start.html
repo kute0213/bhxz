@@ -247,11 +247,11 @@
             .then(function (data) {
                 if (state.mode === 'rec' && data.channel) {
                     Toast.success('直播已创建，正在进入实时录音直播台…');
-                    window.location.href = channelUrl(URLS.recPageTpl, data.channel.id);
+                    window.softNavigate(channelUrl(URLS.recPageTpl, data.channel.id));
                     return;
                 }
                 Toast.success('直播已开始');
-                window.location.href = URLS.myPage;
+                window.softNavigate(URLS.myPage);
             })
             .catch(function (err) { Toast.error(err.message); })
             .finally(function () { if (btn) btn.disabled = false; });

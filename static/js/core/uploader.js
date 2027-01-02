@@ -250,10 +250,12 @@ var AjaxForm = (function () {
                     if (options.onSuccess) {
                         options.onSuccess(data, xhr);
                     } else if (data.redirect) {
-                        window.location.href = data.redirect;
+                        if (window.softNavigate) window.softNavigate(data.redirect);
+                        else window.location.href = data.redirect;
                         return;
-                    } else {
-                        window.location.reload();
+                    } else if (typeof window.refreshPageData === 'function') {
+                        // 没有跳转地址时用页面注册的接口刷新，绝不整页重载
+                        window.refreshPageData({ data: data });
                         return;
                     }
                 } else {

@@ -370,6 +370,28 @@
         navigate(url.href, true, url.hash);
     });
 
+    /**
+     * 供页面脚本调用的软导航入口：写操作成功后跳转内部页面时用它，
+     * 不要用 location.href（会整页重新加载）。
+     */
+    window.softNavigate = function (url, options) {
+        if (!url) return false;
+        var target;
+        try { target = new URL(url, location.href); } catch (err) { return false; }
+        var sameOrigin = target.origin === location.origin;
+        var isHtml = /^\/(?!api\/|admin\/api\/|live\/stream|sitemap\.xml|robots\.txt|uploads\/).*/.test(target.pathname);
+        if (!sameOrigin || !isHtml) {
+            window.location.href = target.href;
+            return false;
+        }
+        if (target.pathname === location.pathname && target.search === location.search) {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            return true;
+        }
+        navigate(target.href, !(options && options.replace), target.hash);
+        return true;
+    };
+
     window.addEventListener('popstate', function () {
         navigate(location.href, false, location.hash);
     });

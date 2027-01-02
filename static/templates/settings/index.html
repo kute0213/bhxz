@@ -471,7 +471,7 @@
                         callback: function (confirmed) {
                             if (!confirmed) return;
                             submitSettingsForm(deleteForm, {{ url_for('main.api_delete_account')|tojson }}, function (data) {
-                                window.location.href = data.redirect || '/';
+                                window.softNavigate(data.redirect || '/');
                             });
                         }
                     });

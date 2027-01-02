@@ -379,9 +379,12 @@ document.addEventListener('keydown', function (e) {
             fill.style.width = '100%';
             percentEl.textContent = '100%';
             statusEl.textContent = '完成';
-            // 延迟后跟随重定向
+            // 延迟后跟随重定向（走软导航，避免整页重新加载）
             setTimeout(function () {
-                window.location.href = xhr.getResponseHeader('X-Redirect') || window.location.href;
+                var target = xhr.getResponseHeader('X-Redirect');
+                if (!target) return;
+                if (window.softNavigate) window.softNavigate(target);
+                else window.location.href = target;
             }, 300);
         });
 
@@ -882,9 +885,9 @@ var Toast = (function () {
             CustomModal.confirm(message, {
                 trigger: link,
                 callback: function (result) {
-                    if (result) {
-                        window.location.href = link.href;
-                    }
+                    if (!result) return;
+                    if (window.softNavigate) window.softNavigate(link.href);
+                    else window.location.href = link.href;
                 }
             });
         }, true);
@@ -1248,7 +1251,9 @@ document.addEventListener('click', function (e) {
         if (btn.getAttribute('data-requires-login') === '1') {
             if (typeof Toast !== 'undefined') Toast.warning('请先登录后再收藏');
             setTimeout(function () {
-                location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search);
+                var next = '/login?next=' + encodeURIComponent(location.pathname + location.search);
+                if (window.softNavigate) window.softNavigate(next);
+                else window.location.href = next;
             }, 800);
             return;
         }
@@ -1284,8 +1289,9 @@ document.addEventListener('click', function (e) {
                             if (typeof lucide !== 'undefined' && lucide.createIcons) {
                                 try { lucide.createIcons(); } catch (_) {}
                             }
-                        } else if (!hasAny) {
-                            location.reload();
+                        } else if (!hasAny && typeof window.refreshPageData === 'function') {
+                            // 没有内建空状态容器时交给页面注册的接口刷新
+                            window.refreshPageData();
                         }
                     }, 300);
                 }
@@ -1323,7 +1329,6 @@ document.addEventListener('click', function (e) {
         var method = (el.getAttribute('data-action-method') || 'POST').toUpperCase();
         var payload = el.getAttribute('data-action-payload');
         var removeSel = el.getAttribute('data-action-remove');
-        var reload = el.getAttribute('data-action-reload') === '1';
         var successMsg = el.getAttribute('data-action-success');
 
         var opts = {
@@ -1366,10 +1371,9 @@ document.addEventListener('click', function (e) {
                     detail: { el: el, data: data, url: url, method: method }
                 }));
                 // 页面注册的统一刷新入口：操作成功后自动通过接口重新拉取数据并刷新页面元素
-                if (!reload && typeof window.refreshPageData === 'function' && !el.hasAttribute('data-action-no-refresh')) {
+                if (typeof window.refreshPageData === 'function' && !el.hasAttribute('data-action-no-refresh')) {
                     window.refreshPageData({ el: el, data: data, url: url, method: method });
                 }
-                if (reload) setTimeout(function () { location.reload(); }, 400);
             })
             .catch(function () {
                 if (typeof Toast !== 'undefined') Toast.error('网络异常，操作失败');

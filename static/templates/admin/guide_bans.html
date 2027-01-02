@@ -98,94 +98,132 @@
 {% endblock %}
 {% block extra_script %}
 <script>
-// 新建封禁：JSON 提交，成功后插入表格行（无需刷新页面）
+// 指南编辑封禁：JSON 提交 + 列表接口局部刷新，全程不整页重载
 (function () {
     var form = document.getElementById('guide-ban-form');
-    if (!form) return;
-    var url = form.getAttribute('data-action-url');
-    var btn = form.querySelector('button[type="submit"]');
+    var LIST_URL = {{ url_for('admin.api_guide_bans')|tojson }};
 
-    function cell(text, cls) {
-        var td = document.createElement('td');
-        td.className = cls || 'px-4 py-3 text-cream/60';
-        td.textContent = text;
-        return td;
+    function renderRow(ban) {
+        var tr = document.createElement('tr');
+        tr.className = 'border-b border-forest-700/30 hover:bg-forest-800/20 transition-colors';
+
+        var idTd = document.createElement('td');
+        idTd.className = 'px-4 py-3 text-cream/40';
+        idTd.textContent = ban.id;
+        tr.appendChild(idTd);
+
+        var typeTd = document.createElement('td');
+        typeTd.className = 'px-4 py-3';
+        var badge = document.createElement('span');
+        var isUser = !!ban.user_id;
+        badge.className = isUser
+            ? 'text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20'
+            : 'text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20';
+        badge.textContent = isUser ? '用户' : 'IP';
+        typeTd.appendChild(badge);
+        tr.appendChild(typeTd);
+
+        var targetTd = document.createElement('td');
+        targetTd.className = 'px-4 py-3 text-cream/80 font-mono text-xs';
+        targetTd.textContent = ban.banned_user_name || ban.ip_address || '-';
+        tr.appendChild(targetTd);
+
+        [ban.reason || '-', ban.banned_by_name || '未知',
+         ban.expires_at ? String(ban.expires_at).slice(0, 16) : '永久'].forEach(function (text) {
+            var td = document.createElement('td');
+            td.className = 'px-4 py-3 text-cream/60';
+            td.textContent = text;
+            tr.appendChild(td);
+        });
+
+        var actTd = document.createElement('td');
+        actTd.className = 'px-4 py-3 text-right';
+        var del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'admin-action text-green-400 hover:text-green-300 text-xs px-2 py-1 rounded bg-green-500/10 border border-green-500/20';
+        del.setAttribute('data-action-url', '/admin/guide-bans/' + ban.id + '/delete');
+        del.setAttribute('data-action-confirm', '确定解除此封禁？');
+        del.setAttribute('data-action-remove', 'tr');
+        del.setAttribute('data-action-success', '封禁已解除');
+        del.textContent = '解除';
+        actTd.appendChild(del);
+        tr.appendChild(actTd);
+        return tr;
     }
 
-    form.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var payload = {
-            target_type: form.querySelector('[name="target_type"]').value,
-            target_value: form.querySelector('[name="target_value"]').value.trim(),
-            duration_days: form.querySelector('[name="duration_days"]').value.trim(),
-            reason: form.querySelector('[name="reason"]').value.trim()
-        };
-        if (!payload.target_value) return;
-        btn.disabled = true;
-        fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-            body: JSON.stringify(payload)
+    function refreshList() {
+        return fetch(LIST_URL, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
         })
-        .then(function (r) { return r.json().catch(function () { return {}; }); })
+        .then(function (r) { return r.json(); })
         .then(function (data) {
-            btn.disabled = false;
-            if (!data || !data.success) {
-                if (typeof Toast !== 'undefined') Toast.error((data && data.message) || '创建失败');
+            if (!data || !data.success) return;
+            var tbody = document.getElementById('guide-ban-tbody');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            var bans = data.bans || [];
+            if (!bans.length) {
+                var empty = document.createElement('tr');
+                empty.setAttribute('data-empty-row', '');
+                var td = document.createElement('td');
+                td.colSpan = 7;
+                td.className = 'px-4 py-8 text-center text-cream/40';
+                td.textContent = '暂无封禁记录';
+                empty.appendChild(td);
+                tbody.appendChild(empty);
                 return;
             }
-            if (typeof Toast !== 'undefined') Toast.success(data.message || '封禁已创建');
-            var ban = data.ban;
-            if (ban) {
-                var tbody = document.getElementById('guide-ban-tbody');
-                var emptyRow = tbody.querySelector('[data-empty-row]');
-                if (emptyRow) emptyRow.remove();
-                var tr = document.createElement('tr');
-                tr.className = 'border-b border-forest-700/30 hover:bg-forest-800/20 transition-colors';
-                tr.appendChild(cell(ban.id, 'px-4 py-3 text-cream/40'));
-
-                var typeTd = document.createElement('td');
-                typeTd.className = 'px-4 py-3';
-                var badge = document.createElement('span');
-                badge.className = ban.is_user
-                    ? 'text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-300 border border-blue-500/20'
-                    : 'text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/20';
-                badge.textContent = ban.is_user ? '用户' : 'IP';
-                typeTd.appendChild(badge);
-                tr.appendChild(typeTd);
-
-                var targetTd = cell(ban.target, 'px-4 py-3 text-cream/80 font-mono text-xs');
-                tr.appendChild(targetTd);
-                tr.appendChild(cell(ban.reason || '-'));
-                tr.appendChild(cell(ban.operator || '未知'));
-                tr.appendChild(cell(ban.expires_at ? ban.expires_at.slice(0, 16) : '永久'));
-
-                var actTd = document.createElement('td');
-                actTd.className = 'px-4 py-3 text-right';
-                var del = document.createElement('button');
-                del.type = 'button';
-                del.className = 'admin-action text-green-400 hover:text-green-300 text-xs px-2 py-1 rounded bg-green-500/10 border border-green-500/20';
-                del.setAttribute('data-action-url', '/admin/guide-bans/' + ban.id + '/delete');
-                del.setAttribute('data-action-confirm', '确定解除此封禁？');
-                del.setAttribute('data-action-remove', 'tr');
-                del.setAttribute('data-action-success', '封禁已解除');
-                del.textContent = '解除';
-                actTd.appendChild(del);
-                tr.appendChild(actTd);
-
-                tbody.insertBefore(tr, tbody.firstChild);
-            }
-            form.reset();
-            // 该页无列表查询接口，统一走整页刷新兜底
-            if (window.refreshPageData) window.refreshPageData();
+            bans.forEach(function (ban) { tbody.appendChild(renderRow(ban)); });
         })
-        .catch(function () {
-            btn.disabled = false;
-            if (typeof Toast !== 'undefined') Toast.error('网络异常，创建失败');
-        });
-    });
+        .catch(function () {});
+    }
 
-    window.registerPageRefresh(function () { location.reload(); });
+    window.registerPageRefresh(refreshList);
+
+    if (form) {
+        var url = form.getAttribute('data-action-url');
+        var btn = form.querySelector('button[type="submit"]');
+
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var payload = {
+                target_type: form.querySelector('[name="target_type"]').value,
+                target_value: form.querySelector('[name="target_value"]').value.trim(),
+                duration_days: form.querySelector('[name="duration_days"]').value.trim(),
+                reason: form.querySelector('[name="reason"]').value.trim()
+            };
+            if (!payload.target_value) return;
+            btn.disabled = true;
+            fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify(payload)
+            })
+            .then(function (r) { return r.json().catch(function () { return {}; }); })
+            .then(function (data) {
+                btn.disabled = false;
+                if (!data || !data.success) {
+                    if (typeof Toast !== 'undefined') Toast.error((data && data.message) || '创建失败');
+                    return;
+                }
+                if (typeof Toast !== 'undefined') Toast.success(data.message || '封禁已创建');
+                form.reset();
+                refreshList();
+            })
+            .catch(function () {
+                btn.disabled = false;
+                if (typeof Toast !== 'undefined') Toast.error('网络异常，创建失败');
+            });
+        });
+    }
+
+    // 解除封禁后同步列表
+    document.addEventListener('admin:action', function (e) {
+        if (e.detail.el && e.detail.el.getAttribute('data-action-remove') === 'tr') {
+            setTimeout(refreshList, 300);
+        }
+    });
 })();
 </script>
 {% endblock %}

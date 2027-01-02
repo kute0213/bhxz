@@ -14,10 +14,8 @@ from core.shared.snowflake import next_id
 from routes.admin import admin_bp
 
 
-@admin_bp.route('/admin/guide-bans')
-@admin_required
-def admin_guide_bans():
-    """管理后台：封禁列表。"""
+def _active_bans():
+    """当前有效的封禁列表（创建页与列表接口共用）。"""
     conn = get_db()
     try:
         now = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
@@ -34,11 +32,23 @@ def admin_guide_bans():
             """,
             (now,),
         ).fetchall()
-        bans = [dict(r) for r in rows]
+        return [dict(r) for r in rows]
     finally:
         conn.close()
 
-    return render_page('admin/guide_bans.html', bans=bans)
+
+@admin_bp.route('/admin/guide-bans')
+@admin_required
+def admin_guide_bans():
+    """管理后台：封禁列表。"""
+    return render_page('admin/guide_bans.html', bans=_active_bans())
+
+
+@admin_bp.route('/admin/api/guide-bans')
+@admin_required
+def api_guide_bans():
+    """封禁列表（JSON），供页面局部刷新，避免整页重载。"""
+    return jsonify({'success': True, 'bans': _active_bans()})
 
 
 @admin_bp.route('/admin/guide-bans/create', methods=['POST'])

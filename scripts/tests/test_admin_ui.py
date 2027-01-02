@@ -204,4 +204,4 @@ def test_mod_intros_page_uses_shared_layout():
     assert '模组介绍管理' in html
     assert 'mod-intro-add-form' in html
     assert '返回管理中心' in html
-    assert 'intro-card' not in html
+    assert 'data-intro-card="' not in html

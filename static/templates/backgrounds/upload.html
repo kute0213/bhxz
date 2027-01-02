@@ -390,7 +390,7 @@
                     if (errors > 0) msg.push(errors + ' 张失败');
                     progressText.textContent = msg.join('，') + '，正在跳转...';
                     setTimeout(function() {
-                        window.location.href = '{{ url_for("backgrounds.background_list_page") }}';
+                        window.softNavigate('{{ url_for("backgrounds.background_list_page") }}');
                     }, 1000);
                 } else {
                     progressText.textContent = '正在处理（' + (completed + 1) + '/' + total + ' 完成）...';

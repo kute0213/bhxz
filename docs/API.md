@@ -989,6 +989,14 @@
 - **响应**：`{"success": true, "players": ["Steve", "Alex"]}`
 - **实现**：[routes/bots/__init__.py](../routes/bots/__init__.py)
 
+#### GET `/api/bots/applications`
+
+- **鉴权**：登录
+- **参数**：无
+- **响应**：`{"success": true, "applications": [{"id": 1, "bot_name": "npc_1", "status": "pending", "pos_x": 1.0, "pos_y": 64.0, "pos_z": 2.0, "offline_at": "2027-01-01 12:00:00", "created_at": "...", "reject_reason": "", "last_error": ""}]}`
+- **说明**：提交申请后前端用它局部刷新「我的申请」列表，避免整页重载。
+- **实现**：[routes/bots/__init__.py](../routes/bots/__init__.py)
+
 #### POST `/api/bots/player-position`
 
 - **鉴权**：登录
@@ -1385,6 +1393,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/admin/api/guide-bans` | 有效封禁列表（JSON），供页面操作后局部刷新 |
 | POST | `/admin/guide-bans/create` | 创建封禁 |
 | POST | `/admin/guide-bans/<ban_id>/delete` | 解除封禁 |
 
@@ -1497,6 +1506,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/admin/api/mod-intros` | 模组介绍列表（JSON），供页面操作后局部刷新 |
 | POST | `/admin/mod-intros/add` | 新增 |
 | POST | `/admin/mod-intros/<intro_id>/edit` | 更新 |
 | POST | `/admin/mod-intros/<intro_id>/delete` | 删除 |
@@ -1512,6 +1522,7 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
+| GET | `/admin/api/public-files` | 公开路径列表（JSON），供页面操作后局部刷新 |
 | POST | `/admin/public-files/add` | 添加公开路径 |
 | POST | `/admin/public-files/toggle/<pid>` | 启用 / 停用 |
 | POST | `/admin/public-files/delete/<pid>` | 删除 |

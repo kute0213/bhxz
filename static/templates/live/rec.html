@@ -542,7 +542,7 @@
                     disconnectMic(true);
                     Toast.success(data.message || '直播已结束');
                     setTimeout(function () {
-                        window.location.href = IS_OWNER ? URLS.myPage : URLS.adminPage;
+                        window.softNavigate(IS_OWNER ? URLS.myPage : URLS.adminPage);
                     }, 600);
                 }).catch(function (err) { Toast.error(err.message); });
             }

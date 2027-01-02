@@ -52,6 +52,18 @@ def manage_mod_intros():
     return render_page('admin/mod_intros.html', mod_intros=intros)
 
 
+@admin_bp.route('/admin/api/mod-intros')
+@admin_required
+def api_mod_intros():
+    """模组介绍列表（JSON），供页面局部刷新，避免整页重载。"""
+    conn = get_db()
+    try:
+        rows = conn.execute("SELECT * FROM mod_intros ORDER BY id ASC").fetchall()
+    finally:
+        conn.close()
+    return jsonify({'success': True, 'items': [dict(r) for r in rows]})
+
+
 @admin_bp.route('/admin/mod-intros/add', methods=['POST'])
 @admin_required
 def add_mod_intro():

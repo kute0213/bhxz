@@ -76,7 +76,7 @@
                 document.getElementById('reg-username').value = '';
                 pendingRegData = null;
                 setTimeout(function() {
-                    window.location.href = '{{ url_for("main.home") }}';
+                    window.softNavigate('{{ url_for("main.home") }}');
                 }, 1500);
             } else {
                 Toast.error(d.message);

@@ -1159,12 +1159,11 @@ function trunc(str, max) {
     });
   }
 })();
-/* ---- 页面级刷新：列表页走接口，其余页面无列表接口时整页刷新兜底 ---- */
+/* ---- 页面级刷新：列表页走接口；日志页 SSE 实时；其余页操作已就地更新 ---- */
 window.registerPageRefresh(function () {
   if (document.getElementById('ban-list-body')) { refreshFirewallBans(); return; }
-  // 日志页由 SSE 实时推送，无需整页刷新
-  if (document.getElementById('fw-log-container')) return;
-  location.reload();
+  // 日志页由 SSE 实时推送，白名单 / 设置页的写操作已在回调里就地更新 DOM，
+  // 都无需整页刷新。
 });
 </script>
 {% endblock %}

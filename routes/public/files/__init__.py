@@ -17,7 +17,7 @@ from datetime import datetime
 from flask import send_file, abort, request, jsonify
 
 from config import APP_ROOT
-from core.auth import login_required, get_current_user
+from core.auth import admin_required, login_required, get_current_user
 from core.helpers import render_page
 from core.db import get_db
 from core.shared.snowflake import next_id
@@ -282,6 +282,33 @@ def admin_public_files_page():
         conn.close()
 
     return render_page('admin/public_files.html', paths=paths)
+
+
+@public_bp.route('/admin/api/public-files')
+@admin_required
+def admin_api_public_files():
+    """公开路径列表（JSON），供页面操作后局部刷新，避免整页重载。"""
+    conn = get_db()
+    try:
+        rows = conn.execute(
+            "SELECT * FROM public_paths ORDER BY is_directory DESC, url_path ASC"
+        ).fetchall()
+    finally:
+        conn.close()
+    return jsonify({
+        'success': True,
+        'paths': [
+            {
+                'id': row['id'],
+                'url_path': row['url_path'],
+                'local_path': row['local_path'],
+                'is_directory': bool(row['is_directory']),
+                'is_active': bool(row['is_active']),
+                'created_at': row['created_at'],
+            }
+            for row in rows
+        ],
+    })
 
 
 def _payload():

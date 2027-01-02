@@ -50,6 +50,15 @@ def apply_page():
     )
 
 
+@bots_bp.route('/api/bots/applications')
+@login_required
+def api_my_applications():
+    """我的假人申请列表（JSON），提交后局部刷新，避免整页重载。"""
+    user = get_current_user()
+    apps = get_user_applications(user['id'])
+    return jsonify({'success': True, 'applications': apps})
+
+
 @bots_bp.route('/api/bots/players')
 @login_required
 def api_players():
