@@ -16,9 +16,13 @@ _POLL_INTERVAL = 0.4
 
 
 def push(content, title='', category='notice', channel='group', meta=None,
-         buttons=None):
-    """把一条消息序列化成 v2 并写入待发送队列，返回消息 ID（失败为 0）。"""
-    message = build_message(content, buttons=buttons, meta=meta)
+         buttons=None, markdown=''):
+    """把一条消息序列化成 v2 并写入待发送队列，返回消息 ID（失败为 0）。
+
+    ``content`` 是纯文本正文，``markdown`` 是同一内容的 Markdown 排版版本，
+    由发送端按平台能力二选一。
+    """
+    message = build_message(content, buttons=buttons, meta=meta, markdown=markdown)
     return enqueue(
         message['text'],
         title=title,

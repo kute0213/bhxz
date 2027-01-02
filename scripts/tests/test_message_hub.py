@@ -598,3 +598,46 @@ def test_plugin_native_buttons_use_action_row():
     module.Button = None
     module.ActionRow = None
     assert module.build_action_rows(message) == []
+
+
+def test_message_carries_markdown_and_plain_variants(bot_env):
+    """同一条消息同时下发 Markdown 与纯文本两套文案。"""
+    from services.message_hub import normalize_message, notify_pending
+    from services.message_hub.store import clear_messages, pull_pending
+
+    clear_messages()
+    notify_pending('pending_guide', '测试指南', '张三', item_id=7)
+
+    row = pull_pending(1)[0]
+    body = normalize_message(row['payload'], row['content'])
+    assert body['text'].startswith('【待审核 · 服务器指南】')
+    assert '**' not in body['text'], '纯文本版本不应带 Markdown 标记'
+    assert body['markdown'].startswith('**【待审核 · 服务器指南】**')
+    assert '[管理后台](' in body['markdown']
+    clear_messages()
+
+
+def test_plugin_renders_markdown_and_plain():
+    """插件按格式渲染：Markdown 用下发版本，纯文本不带标记。"""
+    module = _load_plugin_module('protocol')
+    message = {
+        'text': '纯文本正文',
+        'markdown': '**Markdown 正文**',
+        'buttons': [
+            {'label': '同意',
+             'reply': {'command': '/bhxz review pending_guide 1 approve', 'action': {}},
+             'url': 'https://site/admin/messages'},
+            {'label': '后台', 'reply': None, 'url': 'https://site/admin/messages'},
+        ],
+    }
+
+    plain = module.render(message, 'text')
+    assert '纯文本正文' in plain
+    assert '[同意] /bhxz review pending_guide 1 approve' in plain
+    assert '[后台] https://site/admin/messages' in plain
+    assert '**' not in plain and '`' not in plain
+
+    md = module.render(message, 'markdown')
+    assert '**Markdown 正文**' in md
+    assert '**同意**：`/bhxz review pending_guide 1 approve`' in md
+    assert '**[后台](https://site/admin/messages)**' in md

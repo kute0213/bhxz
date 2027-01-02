@@ -487,8 +487,10 @@ SETTINGS_REGISTRY = [
 
     # 假人（BOT）
     ('BOT_PENDING_LIMIT', 2, 'int', '假人待审核上限', '每个普通用户同时处于待审核状态的假人申请数量上限，默认 2；与「待审核数量限制（总量）」同时生效，0 = 不单独限制。管理员不受限制。', '假人'),
-    ('BOT_SPAWN_COMMAND', '/player {name} spawn at {x} {y} {z}', 'str', '生成假人指令模板', '审批通过时通过 RCON 执行。可用占位符：{name}（假人名称）、{x} / {y} / {z}（坐标）。默认适配 Carpet 假人：/player {name} spawn at {x} {y} {z}', '假人'),
+    ('BOT_SPAWN_COMMAND', '/player {name} spawn at {x} {y} {z}', 'str', '生成假人指令模板', '审批通过时通过 RCON 执行。可用占位符：{name}（假人名称）、{x} / {y} / {z}（含小数坐标）、{bx} / {by} / {bz}（整数块坐标）。默认适配 Carpet 假人：/player {name} spawn at {x} {y} {z}', '假人'),
     ('BOT_KILL_COMMAND', '/kill {name}', 'str', '杀死假人指令模板', '到达下线时间或管理员手动下线时通过 RCON 执行。可用占位符：{name}（假人名称）。默认：/kill {name}', '假人'),
+    ('BOT_SPAWN_VERIFY', True, 'bool', '生成后校验假人位置', '生成指令执行后用 `/data get entity <假人> Pos` 读取真实坐标，偏差超过 1.5 格时自动执行一次传送纠正。关闭则生成后不做校验', '假人'),
+    ('BOT_TELEPORT_COMMAND', '/tp {name} {x} {y} {z}', 'str', '传送假人指令模板', '位置校验发现偏差时执行。可用占位符：{name}（假人名称）、{x} / {y} / {z}（坐标）。默认：/tp {name} {x} {y} {z}', '假人'),
 
     # 消息中心（官网 ↔ 群机器人，Token 认证）
     ('BOT_MESSAGE_ENABLED', False, 'bool', '启用 Bot 群消息', '开启后官网会把待发送的群消息写入队列，由 AstrBot 插件定时拉取并推送到群；关闭后不再新增消息（历史消息仍可在「消息中心」查看）', '消息中心'),

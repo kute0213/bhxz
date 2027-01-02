@@ -50,6 +50,18 @@ def available():
     return Button is not None and ActionRow is not None
 
 
+# 已知能渲染 Markdown 的平台标识（AstrBot 平台名，小写）
+MARKDOWN_PLATFORMS = {
+    'telegram', 'discord', 'slack', 'lark', 'dingtalk', 'wecom',
+    'kook', 'qq_official_webhook', 'satori',
+}
+
+
+def supports_markdown(platform_name):
+    """平台是否适合发送 Markdown 文案（未知平台一律按纯文本处理）。"""
+    return str(platform_name or '').strip().lower() in MARKDOWN_PLATFORMS
+
+
 def _style(button):
     """把协议里的 style 映射成 AstrBot 的 Button.Style。"""
     name = _STYLE_MAP.get(str(button.get('style') or 'secondary'), 'DEFAULT')
@@ -130,13 +142,15 @@ def build_action_rows(message):
     return rows
 
 
-def build_message_chain(message, supports_command=True, native_buttons=True):
+def build_message_chain(message, supports_command=True, native_buttons=True,
+                        fmt='text'):
     """把一条协议消息转成可直接发送的 ``MessageChain``。
 
     Args:
         message: 归一后的 v2 消息体（``protocol.normalize`` 的返回值）
         supports_command: 平台是否接受文本指令（决定纯文本渲染方式）
         native_buttons: 是否尝试使用平台原生按钮
+        fmt: 文案格式，``markdown`` 用 Markdown 版本，其余用纯文本
 
     Returns:
         (chain, has_native_buttons)
@@ -148,15 +162,18 @@ def build_message_chain(message, supports_command=True, native_buttons=True):
         from astrbot.api.message_components import MessageChain, Plain  # type: ignore
 
     try:
-        from .protocol import render_text
+        from .protocol import render
     except ImportError:
-        from protocol import render_text
+        from protocol import render
 
     rows = build_action_rows(message) if native_buttons else []
     if rows:
         # 按钮已承载操作，正文只发文本，避免指令重复刷屏
-        text = str(message.get('text') or '').strip()
+        text = (str(message.get('markdown') or '').strip() if fmt == 'markdown'
+                else str(message.get('text') or '').strip())
+        if fmt == 'markdown' and not text:
+            text = str(message.get('text') or '').strip()
     else:
-        text = render_text(message, supports_command=supports_command)
+        text = render(message, fmt=fmt, supports_command=supports_command)
     chain = MessageChain([Plain(text)] + list(rows)) if rows else MessageChain([Plain(text)])
     return chain, bool(rows)

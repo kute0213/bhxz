@@ -1570,7 +1570,8 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 {
   "version": 2,
   "type": "text",
-  "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核。",
+  "text": "【待审核 · 服务器指南】\n张三 提交了「新手入门」\n请前往管理后台审核：https://example.com/admin/messages",
+  "markdown": "**【待审核 · 服务器指南】**\n张三 提交了「新手入门」\n请前往 [管理后台](https://example.com/admin/messages) 审核。",
   "buttons": [
     {
       "id": "approve",
@@ -1595,12 +1596,15 @@ Token 使用 `hmac.compare_digest` 常量时间比较。后台「消息中心 �
 | `version` | 协议版本，当前为 `2` |
 | `type` | `text` / `markdown` / `card` |
 | `text` | 纯文本正文，任何平台可直接发送 |
-| `buttons[].reply` | **优先**：发送端转成平台指令（`command` 供人输入，`action` 为结构化动作） |
+| `markdown` | 可选，同一内容的 Markdown 排版版本（标题加粗、链接）；发送端按平台能力二选一，缺失时回退 `text` |
+| `buttons[].reply` | **优先**：发送端转成平台指令 / 原生按钮（`command` 供人输入，`action` 为结构化动作） |
 | `buttons[].url` | **回退**：平台不支持指令时直接发链接 |
 | `buttons[].style` | `primary` / `secondary` / `danger` |
 | `meta.is_admin` | 该消息对应发言者是否为管理员（由发送端判定后回传） |
 
 **按钮双套规则**：发送端优先使用 `reply`，不可用或平台不支持时回退 `url`。官网同时提供两套，不需要按平台分别适配。
+
+**文案双套规则**：官网同时下发纯文本与 Markdown 两版；插件按 `message_format`（`auto` / `markdown` / `text`）选择——`auto` 时已知支持 Markdown 的平台（Telegram、Discord、Slack、Lark、钉钉、企业微信、KOOK 等）用 `markdown`，其余（QQ 群、QQ 官方等纯文本平台）用 `text`，避免出现裸露的 `**` 符号。
 
 历史 v1 消息（按钮只有 `action=url`、业务字段散落在顶层）会在读取时自动升级：旧字段并入 `meta`，按钮转换为 v2 结构。
 

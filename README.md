@@ -171,7 +171,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **大喇叭音频**：上传（支持 `mp3 / wav / ogg / m4a / flac / mp4`，mp4 自动提取音轨转码）、HLS 播放、标签、收藏、公开审核。
 - **音频直播**：循环播放与实时录音两种模式，HLS + MP3 + Opus 低延迟输出，支持麦克风设备 / 音量 / 降噪调整。
 - **游戏账号**：注册申请与封禁申请（RCON 执行与到期自动解封）。
-- **假人申请**：生成坐标 / 下线时间，审批后 RCON 生成，到期自动下线。
+- **假人申请**：生成坐标 / 下线时间，审批后 RCON 生成，到期自动下线。生成指令执行后用 `/data get entity` 校验真实坐标，偏差超过 1.5 格自动执行一次传送纠正；Carpet 这类「成功但没有文本应答」的指令不再误报为执行失败。
 - **背景图片**：上传审核、按屏幕比例自动挑选、全站背景开关。
 
 ### 管理后台
@@ -186,6 +186,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **统一消息协议 v2**：所有消息（官网 → 群的通知、群 → 官网的回复）都是同一种 JSON：`{version:2, type, text, buttons[], meta}`。按钮同时提供两套——`reply`（`command` 机器指令 + `action` 结构化动作）与 `url`（回退链接），发送端按「优先回复内容，回退链接」自动择优，官网不需要为每个平台单独适配。
 - **管理员判定在发送端**：插件用平台 `is_admin` 或 `admin_ids` 名单判断回复者身份，把 `is_admin` 随请求回传；官网只校验 Token 并信任该值，据此决定是否执行 `action`（如群内一键同意 / 驳回），并复用既有业务审核逻辑的全部副作用——执行时直接复用当前运行中的应用实例，不会重复初始化数据库或后台服务。AstrBot 插件通过 Token 认证的 `/api/bot/messages` 拉取并推送到群，支持长轮询（有新消息立即返回，不做无谓等待）。
 - **原生按钮**：插件会把消息按钮转成 AstrBot 的 `ActionRow` + `Button`，QQ 官方机器人等支持的平台渲染为原生按钮，点击即回调执行；不支持按钮的平台（如 OneBot v11）自动降级为可复制的文字指令，再退化为链接。
+- **文案双套**：官网对同一条消息同时下发纯文本与 Markdown 两个版本，插件按 `message_format`（`auto` / `markdown` / `text`）选择，`auto` 时已知支持 Markdown 的平台用排版版，QQ 群等纯文本平台用纯文本，不会出现裸露的 `**`。
 - **统一弹窗**：管理后台（含消息中心）不再使用浏览器原生 `confirm / alert`，统一走 `CustomModal`，确认弹窗带从按钮展开的动画。
 
 ## 群消息机器人（AstrBot 插件）
@@ -196,7 +197,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 | --- | --- |
 | `main.py` | 插件入口：注册指令 / 按钮回调、初始化客户端与轮询器 |
 | `client.py` | 官网 HTTP 客户端（拉取 / 上报，Token 认证、长轮询） |
-| `protocol.py` | 协议 v2 解析：消息归一、按钮「优先 reply、回退 url」、指令解析 |
+| `protocol.py` | 协议 v2 解析：消息归一、按钮「优先 reply、回退 url」、Markdown / 纯文本渲染、指令解析 |
 | `native.py` | 原生按钮：`ActionRow` / `Button` 映射，不支持时回退文本 |
 | `admin.py` | 管理员判定：平台 `is_admin` + `admin_ids` 名单 |
 | `poller.py` | 后台长轮询任务，拉到大新消息立即推送 |
@@ -205,7 +206,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 
 1. 把插件文件夹放入 AstrBot 的 `data/plugins/` 并重载；
 2. 后台「管理中心 → 消息中心」开启「启用 Bot 群消息」，点击 Token 旁的「生成」并保存；
-3. 插件配置项：官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）、拉取间隔、`admin_ids`、是否发送原生按钮等。
+3. 插件配置项：官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）、拉取间隔、`admin_ids`、是否发送原生按钮、文案格式（`message_format`）等。
 
 群里可以直接点「同意 / 驳回」原生按钮，或回复 `/bhxz review <category> <item_id> <approve|reject>`，身份判定都在插件侧完成。
 
@@ -234,7 +235,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 | 服务器配置 | `SERVER_HOST`、`SERVER_PORT`、`DEBUG_MODE`、`WAITRESS_THREADS` |
 | RCON 配置 | `RCON_HOST`、`RCON_PORT`、`RCON_PASSWORD`、`MC_GAME_FOLDER` |
 | 网站备案 | `SHOW_BEIAN`、`ICP_BEIAN`、`POLICE_BEIAN`、版权信息 |
-| 内容审核 / 假人 | `MAX_PENDING_*`、`BOT_PENDING_LIMIT`、`BOT_SPAWN_COMMAND`、`BOT_KILL_COMMAND` |
+| 内容审核 / 假人 | `MAX_PENDING_*`、`BOT_PENDING_LIMIT`、`BOT_SPAWN_COMMAND`、`BOT_KILL_COMMAND`、`BOT_SPAWN_VERIFY`、`BOT_TELEPORT_COMMAND` |
 
 部分启动期参数仍可由环境变量覆盖（如 `SECRET_KEY`、`FFMPEG_THREADS`、`BACKUP_DIR`、防火墙默认值）。
 

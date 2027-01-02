@@ -16,6 +16,8 @@
 * **消息中心管理页**（`routes/admin/message_center/`、`static/templates/admin/message_center.html`）：独立的「管理中心 → 消息中心」页面，集中维护 Bot 开关 / Token（一键生成）/ 官网地址 / 群号 / 待审核推送 / 队列上限，并查看收发消息、删除或清空记录、发送测试消息验证链路。
 * **AstrBot 4.30.x 插件**（`scripts/astrbot_plugin_bhxz_bridge/`）：配置官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）与拉取间隔；定时拉取官网消息推送到群，可选把群消息回传官网，并提供 `/bhxz` 指令查看桥接状态。
 * **消息中心配置项**（`config.py`）：新增「消息中心」分类，含 `BOT_MESSAGE_ENABLED`、`BOT_MESSAGE_TOKEN`、`BOT_SITE_URL`、`BOT_GROUP_ID`、`BOT_NOTIFY_PENDING`、`BOT_MESSAGE_QUEUE_LIMIT`，与其它配置一样支持后台在线修改并热生效。
+* **假人坐标校验与纠正**（`services/bot_applications/`、`services/rcon/pos.py`、`config.py`）：审批生成后立即用 `/data get entity <假人> Pos` 读取真实坐标，偏差超过 1.5 格时执行一次 `BOT_TELEPORT_COMMAND`（默认 `/tp {name} {x} {y} {z}`）纠正，并把「已纠正 / 仍有偏差」写进审批结果与 `last_error`；坐标解析抽到 `services/rcon/pos.py` 由玩家坐标获取与假人校验共用。新增配置 `BOT_SPAWN_VERIFY`、`BOT_TELEPORT_COMMAND`，生成模板额外支持 `{bx}/{by}/{bz}` 整数块坐标。
+* **假人文案双版**（`services/message_hub/protocol/`、`notify.py`、插件 `protocol.py`）：消息体新增可选 `markdown` 字段，官网同时下发纯文本与 Markdown 两版正文；插件按 `message_format`（`auto` / `markdown` / `text`）选择，`auto` 时仅对已知支持 Markdown 的平台（Telegram、Discord、Slack、Lark、钉钉、企业微信、KOOK 等）使用排版版，QQ 群等纯文本平台保持原样。
 
 ### 变更
 
@@ -54,6 +56,8 @@
 * **管理后台与浅色页面配色修正**（`static/css/base.css`）：补全 `bg-forest-*` 深色工具类到白色磨砂玻璃的映射，统一表格悬停、输入框、徽章与日志面板背景，消除浅色页面上的突兀深色块。
 
 ### 修复
+
+* **假人创建总是显示「执行失败」**（`services/bot_applications/`）：Carpet 的 `/player <name> spawn at ...` 成功时没有文本应答（返回空串），旧逻辑把空串当作失败，于是「假人已经进服」但页面一直报错、记录仍停在待审核。现在只有连接层错误（以 `RCON ` 开头）或明确报错文案（`Unknown command` / `No entity was found` / `does not exist` 等）才算失败，空应答视为服务器已接受命令；失败时把服务器原话回显给管理员，便于定位。
 
 * **群内「一键同意 / 驳回」报「审核执行失败」**（`services/message_hub/actions/runner.py`）：执行层原来用 `from app import app` 取应用实例。以 `python app.py` 启动时入口模块是 `__main__`，`sys.modules` 里没有 `app`，这句会把整个 `app.py` **重新执行一遍**——第二个 Flask 实例、第二套后台任务全部再初始化，其中重复打开 DuckDB 会因文件锁冲突直接抛错，群内审核因此只能返回「审核执行失败，请到后台处理」（还伴随 1 秒多延迟）。现在改为优先复用当前请求的应用上下文（`current_app`），其次在已加载模块里找现成实例，绝不触发二次导入；同时内部调用前清掉可能被缓存成 `None` 的 `g._current_user`，失败时回传具体异常类型与原因，并写入完整 traceback 到模块日志。
 * **注册页「发送验证码」点击无反应**（`static/js/core/base.js`）：`CaptchaModal` 在模块作用域缓存了 `#captcha-modal` 及其子元素。从没有验证码弹窗的页面（如首页）软导航到注册页时，`CaptchaModal` 早已被降级成空函数；即便先有弹窗，`#page-captcha` 被替换后缓存的引用也全部失效。现在改为每次调用重新查询 DOM，并在 `show()` 时用 `dataset.captchaBound` 按需绑定事件，注册、找回密码等所有使用图形验证码的页面都恢复可用。

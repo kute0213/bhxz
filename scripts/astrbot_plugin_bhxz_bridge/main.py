@@ -24,13 +24,13 @@ from astrbot.api.star import Context, Star, register
 try:
     from .admin import AdminResolver, sender_id_of
     from .client import SiteClient
-    from .native import build_message_chain
+    from .native import build_message_chain, supports_markdown
     from .poller import MessagePoller
     from .protocol import normalize, parse_review_command, render_text
 except ImportError:  # 以脚本方式加载时走绝对导入
     from admin import AdminResolver, sender_id_of
     from client import SiteClient
-    from native import build_message_chain
+    from native import build_message_chain, supports_markdown
     from poller import MessagePoller
     from protocol import normalize, parse_review_command, render_text
 
@@ -145,9 +145,30 @@ class BhxzBridge(Star):
             message,
             supports_command=bool(self.config.get('supports_command', True)),
             native_buttons=bool(self.config.get('native_buttons', True)),
+            fmt=self._message_format(),
         )
         await self.context.send_message(_build_session(self.config), chain)
         return native
+
+    def _platform_name(self):
+        """推断目标会话所属平台标识（用于选择文案格式）。"""
+        session = _build_session(self.config) or ''
+        prefix = session.split(':')[0]
+        try:
+            for inst in self.context.platform_manager.get_insts():
+                meta = inst.meta()
+                if getattr(meta, 'id', '') == prefix:
+                    return getattr(meta, 'name', '') or ''
+        except Exception:
+            pass
+        return prefix
+
+    def _message_format(self):
+        """文案格式：``auto`` 按平台能力选 Markdown / 纯文本。"""
+        mode = str(self.config.get('message_format') or 'auto').strip().lower()
+        if mode in ('markdown', 'text'):
+            return mode
+        return 'markdown' if supports_markdown(self._platform_name()) else 'text'
 
     # ------------------------------------------------------------------
     # 指令：/bhxz status | /bhxz review <category> <id> <approve|reject>
@@ -162,12 +183,16 @@ class BhxzBridge(Star):
             return
 
         targets = _build_session(self.config) or '（未配置）'
+        fmt = 'Markdown' if self._message_format() == 'markdown' else '纯文本'
         yield event.plain_result(
-            f'滨海小镇消息桥 v2\n官网：{self.client.base_url if self.client else "-"}\n'
-            f'目标会话：{targets}\n'
-            f'长轮询：{max(3, int(self.config.get("poll_interval") or 10))} 秒（有新消息立即返回）\n'
-            f'原生按钮：{"开启" if self.config.get("native_buttons", True) else "关闭"}\n'
-            f'管理员判定：{"平台权限 + 名单" if self.config.get("trust_platform_admin", True) else "仅名单"}'
+            f'滨海小镇消息桥 v2\n'
+            f'· 官网：{self.client.base_url if self.client else "未初始化"}\n'
+            f'· 目标会话：{targets}\n'
+            f'· 拉取间隔：{max(3, int(self.config.get("poll_interval") or 10))} 秒（长轮询，有新消息立即返回）\n'
+            f'· 文案格式：{fmt}（可用 message_format 固定为 markdown / text）\n'
+            f'· 原生按钮：{"开启" if self.config.get("native_buttons", True) else "关闭"}\n'
+            f'· 管理员判定：{"平台权限 + 名单" if self.config.get("trust_platform_admin", True) else "仅名单"}\n'
+            f'· 审核指令：/bhxz review <分类> <编号> <approve|reject>'
         )
 
     async def _handle_review(self, event, args):

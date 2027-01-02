@@ -7,8 +7,6 @@
   - 管理员审核通过后执行生成指令；到期由统一调度器执行杀死指令
 """
 
-import re
-
 from flask import Blueprint, render_template, request, jsonify
 
 from config import get_config_value
@@ -20,25 +18,10 @@ from services.bot_applications import (
     get_user_applications,
 )
 from services.rcon.client import execute_command
+from services.rcon.pos import parse_pos_response
 from services.rcon import player_tracker
 
 bots_bp = Blueprint('bots', __name__)
-
-# `/data get entity <玩家> Pos` 回传示例：
-# XCZSS has the following entity data: [50000.39276052492d, 61.0d, -49794.751065425844d]
-_POS_RE = re.compile(
-    r'\[\s*(-?\d+(?:\.\d+)?)d?\s*,\s*(-?\d+(?:\.\d+)?)d?\s*,\s*(-?\d+(?:\.\d+)?)d?\s*\]'
-)
-
-
-def parse_pos_response(resp):
-    """从 `/data get entity <玩家> Pos` 的应答中解析坐标，失败返回 None。"""
-    if not resp or (isinstance(resp, str) and resp.startswith('RCON ')):
-        return None
-    match = _POS_RE.search(resp)
-    if not match:
-        return None
-    return (float(match.group(1)), float(match.group(2)), float(match.group(3)))
 
 
 def _online_players():

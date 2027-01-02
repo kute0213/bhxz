@@ -95,7 +95,10 @@ def button_mode(button, supports_command=True):
 
 
 def render_text(message, supports_command=True):
-    """把消息体渲染成可直接发送的纯文本（含按钮降级）。"""
+    """把消息体渲染成可直接发送的纯文本（含按钮降级）。
+
+    纯文本用于不支持 Markdown / 原生按钮的平台（如 OneBot v11 的 QQ 群）。
+    """
     lines = []
     text = str(message.get('text') or '').strip()
     if text:
@@ -109,6 +112,37 @@ def render_text(message, supports_command=True):
         elif mode == 'url':
             lines.append(f'[{button["label"]}] {payload}')
     return '\n'.join(lines)
+
+
+def render_markdown(message, supports_command=True):
+    """把消息体渲染成 Markdown（标题加粗、按钮用代码块 / 链接）。
+
+    优先使用官网下发的 ``markdown`` 正文；没有时用 ``text`` 兜底。
+    按钮：支持指令时用行内代码展示可复制的指令，否则退化为链接。
+    """
+    lines = []
+    body = str(message.get('markdown') or '').strip()
+    if not body:
+        body = str(message.get('text') or '').strip()
+    if body:
+        lines.append(body)
+    for button in message.get('buttons') or []:
+        label = button.get('label') or ''
+        mode, payload = button_mode(button, supports_command)
+        if mode == 'reply':
+            command = str(payload.get('command') or '').strip()
+            if command:
+                lines.append(f'**{label}**：`{command}`')
+        elif mode == 'url':
+            lines.append(f'**[{label}]({payload})**')
+    return '\n'.join(lines)
+
+
+def render(message, fmt='text', supports_command=True):
+    """按格式渲染：``markdown`` 走 Markdown 版本，其余走纯文本。"""
+    if fmt == 'markdown':
+        return render_markdown(message, supports_command)
+    return render_text(message, supports_command)
 
 
 def parse_review_command(args):

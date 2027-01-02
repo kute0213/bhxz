@@ -125,8 +125,52 @@ def test_approve_executes_spawn_command(temp_db, monkeypatch):
 
     ok, msg = bot_app.approve_application(app_id, 9)
     assert ok is True, msg
-    assert calls == ['player kute_bot spawn at 1.500 64.000 -2.250']
+    assert calls[0] == 'player kute_bot spawn at 1.500 64.000 -2.250'
     assert bot_app.get_application_by_id(app_id)['status'] == 'approved'
+
+
+def test_approve_treats_empty_rcon_reply_as_success(temp_db, monkeypatch):
+    """Carpet 生成成功时没有文本应答：空串必须视为成功，而不是执行失败。"""
+    calls = []
+    monkeypatch.setattr(bot_app, 'execute_command', lambda cmd, **kw: calls.append(cmd) or '')
+    monkeypatch.setattr(bot_app, 'get_config_value',
+                        lambda key, default=None: default)
+
+    ok, _ = bot_app.create_application(
+        1, 'kute_bot', 0, 64, 0, '2099-01-01 00:00:00')
+    assert ok
+    app_id = bot_app.get_pending_applications()[0]['id']
+
+    ok, msg = bot_app.approve_application(app_id, 9)
+    assert ok is True, msg
+    assert bot_app.get_application_by_id(app_id)['status'] == 'approved'
+
+
+def test_approve_corrects_wrong_spawn_position(temp_db, monkeypatch):
+    """位置偏差时自动执行传送纠正，并把结果告知管理员。"""
+    calls = []
+
+    def fake_execute(cmd, **kw):
+        calls.append(cmd)
+        if cmd.lstrip('/').startswith('data get entity'):
+            # 第一次读到偏差坐标，传送后读到目标坐标
+            if len([c for c in calls if c.lstrip('/').startswith('data get entity')]) == 1:
+                return 'Bot has the following entity data: [10.0d, 70.0d, 10.0d]'
+            return 'Bot has the following entity data: [1.0d, 64.0d, -2.0d]'
+        return ''
+
+    monkeypatch.setattr(bot_app, 'execute_command', fake_execute)
+    monkeypatch.setattr(bot_app, 'get_config_value', lambda key, default=None: default)
+
+    ok, _ = bot_app.create_application(
+        1, 'kute_bot', 1.5, 64, -2.25, '2099-01-01 00:00:00')
+    assert ok
+    app_id = bot_app.get_pending_applications()[0]['id']
+
+    ok, msg = bot_app.approve_application(app_id, 9)
+    assert ok is True, msg
+    assert 'tp kute_bot 1.500 64.000 -2.250' in calls
+    assert '已纠正' in msg
 
 
 def test_process_expired_bots_kills(temp_db, monkeypatch):

@@ -116,10 +116,17 @@ def notify_pending(category, title, author, action='提交', extra=None, item_id
     label = CATEGORY_LABELS.get(category, '内容')
     title = (title or '').strip() or '（无标题）'
     author = (author or '').strip() or '未知用户'
+    site = _site_url()
     content = (
         f'【待审核 · {label}】\n'
         f'{author} {action}了「{title}」\n'
-        f'请前往管理后台审核。'
+        f'请前往管理后台审核：{site}/admin/messages'
+    )
+    # 同一内容的 Markdown 排版版本：支持 Markdown 的平台优先使用
+    markdown = (
+        f'**【待审核 · {label}】**\n'
+        f'{author} {action}了「{title}」\n'
+        f'请前往 [管理后台]({site}/admin/messages) 审核。'
     )
     payload = {
         'category': category, 'title': title, 'author': author, 'action': action,
@@ -137,6 +144,7 @@ def notify_pending(category, title, author, action='提交', extra=None, item_id
             category=category,
             meta=payload,
             buttons=build_review_buttons(category, item_id),
+            markdown=markdown,
         )
     except Exception as e:
         log_module('message_hub', 'ERROR', 'Notify', f'待审核群消息推送失败: {e}')

@@ -30,11 +30,15 @@ import json
 from .button import normalize_button
 from .constants import DEFAULT_MESSAGE_TYPE, MESSAGE_TYPES, VERSION
 
-_RESERVED_KEYS = ('version', 'type', 'text', 'buttons', 'meta')
+_RESERVED_KEYS = ('version', 'type', 'text', 'markdown', 'buttons', 'meta')
 
 
-def build_message(text, buttons=None, meta=None, msg_type='text'):
-    """构建一条合法的 v2 消息体。"""
+def build_message(text, buttons=None, meta=None, msg_type='text', markdown=''):
+    """构建一条合法的 v2 消息体。
+
+    ``markdown`` 是给支持 Markdown 的平台准备的排版版本（``text`` 保持纯文本），
+    发送端按平台能力二选一；字段为空时不下发，旧发送端会直接忽略。
+    """
     if msg_type not in MESSAGE_TYPES:
         msg_type = DEFAULT_MESSAGE_TYPE
     clean_buttons = []
@@ -45,13 +49,17 @@ def build_message(text, buttons=None, meta=None, msg_type='text'):
         if not label:
             continue
         clean_buttons.append(normalize_button(button, label))
-    return {
+    message = {
         'version': VERSION,
         'type': msg_type,
         'text': str(text or ''),
         'buttons': clean_buttons,
         'meta': dict(meta or {}),
     }
+    markdown = str(markdown or '').strip()
+    if markdown:
+        message['markdown'] = markdown
+    return message
 
 
 def normalize(raw, fallback_text=''):
@@ -75,6 +83,7 @@ def normalize(raw, fallback_text=''):
         buttons=data.get('buttons'),
         meta=meta,
         msg_type=data.get('type'),
+        markdown=data.get('markdown'),
     )
 
 

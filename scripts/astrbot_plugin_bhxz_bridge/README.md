@@ -11,7 +11,7 @@
 | 文件 | 职责 |
 | --- | --- |
 | `main.py` | 插件入口：装配客户端与轮询、`/bhxz` 指令、按钮回调、群消息上报 |
-| `protocol.py` | 协议解析：v2 归一、按钮双套选择、指令解析（纯 Python） |
+| `protocol.py` | 协议解析：v2 归一、按钮双套选择、Markdown / 纯文本渲染、指令解析（纯 Python） |
 | `native.py` | 原生按钮：协议按钮 → AstrBot `ActionRow` / `Button`，并生成回退文本 |
 | `client.py` | 官网 HTTP 客户端（拉取 / 上报 / 回传动作） |
 | `admin.py` | 管理员判定：平台权限 + 配置名单（纯 Python） |
@@ -52,6 +52,18 @@
 - 旧版 AstrBot（无 `ActionRow` / `Button`）：自动回退为纯文本指令 / 链接。
 - 配置项 `native_buttons` 可关闭原生按钮，强制走文本。
 
+### 文案双套（Markdown / 纯文本）
+
+官网对同一条消息同时下发 `text`（纯文本）与 `markdown`（排版版）。插件按配置项 `message_format` 选择：
+
+| 取值 | 行为 |
+| --- | --- |
+| `auto`（默认） | 已知支持 Markdown 的平台（Telegram、Discord、Slack、Lark、钉钉、企业微信、KOOK 等）用 `markdown`，QQ 群 / QQ 官方等纯文本平台用 `text` |
+| `markdown` | 强制使用 Markdown 版本 |
+| `text` | 强制纯文本 |
+
+Markdown 版本里按钮渲染为 `**同意**：` + 行内代码指令，链接按钮渲染为 `**[后台](url)**`；纯文本版本保持 `[同意] /bhxz review ...` 的朴素写法，不会出现裸露的 `**`。
+
 ## 三、管理员判定（发送端负责）
 
 判定顺序：
@@ -80,6 +92,7 @@
 | `poll_interval` | 长轮询上限（秒，最小 3） | `10` |
 | `supports_command` | 按钮是否以指令呈现 | `true` |
 | `native_buttons` | 支持按钮的平台发送原生按钮 | `true` |
+| `message_format` | 文案格式：`auto` / `markdown` / `text` | `auto` |
 | `trust_platform_admin` | 信任平台管理员标识 | `true` |
 | `admin_ids` | 额外管理员名单 | 空 |
 | `upload_group_messages` | 上报群消息到官网 | `false` |

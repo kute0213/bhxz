@@ -49,6 +49,12 @@
     "description": "支持按钮的平台（QQ 官方 / KOOK / 钉钉等）发送原生按钮，不支持时自动回退为文字指令",
     "default": true
   },
+  "message_format": {
+    "type": "string",
+    "description": "文案格式：auto = 按平台能力选 Markdown 或纯文本，也可强制 markdown / text",
+    "default": "auto",
+    "options": ["auto", "markdown", "text"]
+  },
   "trust_platform_admin": {
     "type": "bool",
     "description": "信任平台自带的管理员标识（群主/管理员等）",

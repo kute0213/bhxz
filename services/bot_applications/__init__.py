@@ -24,6 +24,7 @@ from core.shared.snowflake import next_id
 from core.shared.validation import validate_mc_username, sanitize_rcon_username
 from core.system.logger import log_module, register_module_log
 from services.rcon.client import execute_command
+from services.rcon.pos import format_position, parse_pos_response, position_matches
 from config import get_config_value
 
 register_module_log('bot')
@@ -36,9 +37,26 @@ MAX_KILL_PER_TICK = 50
 
 DEFAULT_SPAWN_COMMAND = '/player {name} spawn at {x} {y} {z}'
 DEFAULT_KILL_COMMAND = '/kill {name}'
+DEFAULT_TELEPORT_COMMAND = '/tp {name} {x} {y} {z}'
 
 # 坐标合法范围（Minecraft 世界边界，留一点余量）
 _COORD_LIMIT = 30_000_000
+
+# RCON 应答中出现这些片段才判定为失败（大小写不敏感）
+_RCON_ERROR_MARKERS = (
+    'unknown or incomplete command',
+    'unknown command',
+    'incorrect argument',
+    'no entity was found',
+    'does not exist',
+    'not found',
+    'permission',
+    'failed',
+    'error',
+    '无法',
+    '不存在',
+    '失败',
+)
 
 
 def _now_str():
@@ -46,11 +64,21 @@ def _now_str():
 
 
 def _rcon_succeeded(resp) -> bool:
-    """判断 RCON 应答是否代表命令执行成功（失败时以 `RCON ` 开头）。"""
-    if not resp:
+    """判断 RCON 应答是否代表命令执行成功。
+
+    Carpet 的 ``/player <name> spawn at ...`` 成功时**通常没有任何文本应答**
+    （返回空串），旧逻辑把空串当成失败，导致「假人已经进服但页面一直显示
+    执行失败」。这里改为：只有连接层错误（以 ``RCON `` 开头）或明确的
+    报错文案才算失败，空应答视为服务器已接受该命令。
+    """
+    if resp is None:
         return False
-    if isinstance(resp, str) and resp.startswith('RCON '):
-        return False
+    if isinstance(resp, str):
+        text = resp.strip().lower()
+        if text.startswith('rcon '):
+            return False
+        if text and any(marker in text for marker in _RCON_ERROR_MARKERS):
+            return False
     return True
 
 
@@ -231,6 +259,46 @@ def get_application_by_id(app_id: int):
 # 审批
 # ---------------------------------------------------------------------------
 
+def _read_position(name):
+    """读取假人当前坐标（失败返回 None）。"""
+    return parse_pos_response(execute_command(f'/data get entity {name} Pos'))
+
+
+def _ensure_spawn_position(name, target):
+    """校验假人生成位置，偏差过大时执行一次传送纠正。
+
+    Returns:
+        (note, corrected, actual)：note 用于展示给管理员，corrected 表示是否做过纠正，
+        actual 为最后一次读取到的坐标（读取失败为 None）
+    """
+    if not bool(get_config_value('BOT_SPAWN_VERIFY', True)):
+        return '', False, None
+
+    actual = _read_position(name)
+    if actual is None:
+        # 刚生成可能还没进入世界 / 服务器禁用了 /data：不影响审批结果
+        return '（未能读取假人坐标，已跳过位置校验）', False, None
+    if position_matches(actual, target):
+        return '', False, actual
+
+    # 位置不对：用传送指令纠正一次（兼容不支持 spawn at 的假人插件）
+    cmd = _build_command('BOT_TELEPORT_COMMAND', DEFAULT_TELEPORT_COMMAND, {
+        'name': name,
+        'x': f'{target[0]:.3f}',
+        'y': f'{target[1]:.3f}',
+        'z': f'{target[2]:.3f}',
+    })
+    if not cmd:
+        return f'（位置偏差，传送指令模板无效；实际 {format_position(actual)}）', False, actual
+
+    execute_command(cmd)
+    fixed = _read_position(name) or actual
+    if position_matches(fixed, target):
+        return f'（已纠正生成位置为 {format_position(fixed)}）', True, fixed
+    return (f'（位置仍有偏差，实际 {format_position(fixed)}，'
+            f'目标 {format_position(target)}）'), True, fixed
+
+
 def approve_application(app_id: int, reviewer_id: int):
     """审批通过：执行 RCON 生成假人，成功后标记为 approved。"""
     app = get_application_by_id(app_id)
@@ -246,18 +314,27 @@ def approve_application(app_id: int, reviewer_id: int):
     if not safe_name:
         return False, 'BOT 名称包含非法字符'
 
+    target = (float(app['pos_x']), float(app['pos_y']), float(app['pos_z']))
     cmd = _build_command('BOT_SPAWN_COMMAND', DEFAULT_SPAWN_COMMAND, {
         'name': safe_name,
-        'x': f"{app['pos_x']:.3f}",
-        'y': f"{app['pos_y']:.3f}",
-        'z': f"{app['pos_z']:.3f}",
+        'x': f'{target[0]:.3f}',
+        'y': f'{target[1]:.3f}',
+        'z': f'{target[2]:.3f}',
+        # 兼容部分插件用块坐标（整数）的写法
+        'bx': int(target[0]),
+        'by': int(target[1]),
+        'bz': int(target[2]),
     })
     if not cmd:
         return False, '生成假人指令模板无效，请检查系统设置'
 
     resp = execute_command(cmd)
     if not _rcon_succeeded(resp):
-        return False, 'RCON 执行失败（服务器未应答或连接异常），请稍后重试'
+        log_module('bot', 'ERROR', 'Bot', '假人生成指令执行失败',
+                   bot=safe_name, cmd=cmd, resp=resp)
+        return False, f'RCON 执行失败：{str(resp or "服务器未应答").strip()[:200]}'
+
+    note, corrected, actual = _ensure_spawn_position(safe_name, target)
 
     now = _now_str()
     conn = get_db()
@@ -271,8 +348,10 @@ def approve_application(app_id: int, reviewer_id: int):
         )
         conn.commit()
         log_module('bot', 'INFO', 'Bot', '假人申请已批准并执行 RCON 生成',
-                   bot=safe_name, reviewer=reviewer_id, cmd=cmd, resp=resp)
-        return True, f'已批准，RCON 执行 {cmd}'
+                   bot=safe_name, reviewer=reviewer_id, cmd=cmd, resp=resp,
+                   target=format_position(target),
+                   actual=format_position(actual), corrected=corrected)
+        return True, f'已批准，RCON 执行 {cmd}{note}'
     except Exception as e:
         return False, f'更新数据库失败: {e}'
     finally:
