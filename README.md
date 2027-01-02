@@ -154,7 +154,7 @@ python update.py --quiet    # 不输出任何日志，仅保留退出码
 - **自研日历选择器**：`macros/calendar.html` 的 `calendar_field()`，按需引入 CSS/JS，不依赖原生 `date` / `datetime-local`。
 - **弹窗滚动锁**：`base.js` 的 `syncModalScrollLock()` 统一锁定背景滚动，阻止滚轮穿透。
 - **操作后自动刷新**：统一 `admin-action` 事件 + `window.refreshPageData()`，管理后台与用户操作完成后自动通过 API 重新拉取数据，同步列表、计数、徽章与统计卡片，无需手动刷新页面。
-- **全站 SEO / GEO**：`meta robots`、description、canonical、OG / Twitter 卡片、JSON-LD、Bing 验证码、私有页 `noindex` 与 `X-Robots-Tag`。
+- **全站 SEO / GEO**：`meta robots`、description、canonical、OG / Twitter 卡片、JSON-LD、Bing 验证码、私有页 `noindex` 与 `X-Robots-Tag`。元描述统一控制在 **150–160 字符**（Bing 站长工具口径），标题（含 ` - 滨海小镇` 后缀）控制在 **50–60 字符**，`scripts/tests/test_seo.py` 会对重点页面做长度回归。
 - **Sitemap 与 robots.txt**：只收录公开规范 URL，支持 ETag / 304；`Crawl-delay` 兼顾抓取与防火墙。
 - **IndexNow 主动推送**：管理后台一键提交公开 URL，定时任务接入统一调度器，根目录提供 `/<key>.txt` 校验。
 

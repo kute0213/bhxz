@@ -156,3 +156,13 @@ def test_only_permissions_policy_header(client):
         policy = resp.headers.get('Permissions-Policy', '')
         assert 'microphone=(self)' in policy, f'{path} 未放行麦克风: {policy!r}'
         assert 'Feature-Policy' not in resp.headers, f'{path} 仍下发了 Feature-Policy'
+
+
+def test_bing_flagged_meta_lengths(client):
+    """Bing 站长工具指出的过短项：元描述 150-160 字符、标题 50-60 字符。"""
+    for path in ('/server-status', '/music', '/docs'):
+        _, desc = _extract(client.get(path).get_data(as_text=True))
+        assert 150 <= len(desc) <= 160, f'{path} 元描述长度 {len(desc)}: {desc}'
+
+    title, _ = _extract(client.get('/map').get_data(as_text=True))
+    assert 50 <= len(title) <= 60, f'/map 标题长度 {len(title)}: {title}'

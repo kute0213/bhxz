@@ -110,6 +110,7 @@ def do_something(user_id, value, ip_address):
 
 - **日期 / 时间输入**：统一使用 `calendar_field()`（`macros/calendar.html`），禁止原生 `date` / `datetime-local`。
 - **弹窗**：使用 `macros/modal.html` 或 `.modal-overlay` + `open` class；滚动锁由 `base.js` 的 `syncModalScrollLock()` 自动处理，不要单独改 `body.style.overflow`。
+- **SEO 元信息**：每个页面模板都要覆盖 `{% block title %}` 与 `{% block description %}`。标题（含自动追加的 ` - 滨海小镇`）保持 **50–60 字符**，元描述保持 **150–160 字符**（Bing 站长工具口径），并写成一句能概括页面内容的自然语句；新增公开页同步加入 `scripts/tests/test_seo.py` 的长度回归。
 - **悬浮提示**：使用 `title` 或 `data-tooltip`，由 `base.js` 统一渲染。
 - **直播地址**：必须使用同源相对路径（`/live/stream/<ID>.mp3`），禁止用 `request.host_url` 拼接。
 - **直播 ID 拼接**：使用 `channelUrl(tpl, id)`，禁止手写 `replace('/0/', ...)`。

@@ -16,8 +16,9 @@
 * **消息中心管理页**（`routes/admin/message_center/`、`static/templates/admin/message_center.html`）：独立的「管理中心 → 消息中心」页面，集中维护 Bot 开关 / Token（一键生成）/ 官网地址 / 群号 / 待审核推送 / 队列上限，并查看收发消息、删除或清空记录、发送测试消息验证链路。
 * **AstrBot 4.30.x 插件**（`scripts/astrbot_plugin_bhxz_bridge/`）：配置官网地址、官网端口（默认 `127.0.0.1:5000`）、认证 Token、目标群号（或完整 `target_session`）与拉取间隔；定时拉取官网消息推送到群，可选把群消息回传官网，并提供 `/bhxz` 指令查看桥接状态。
 * **消息中心配置项**（`config.py`）：新增「消息中心」分类，含 `BOT_MESSAGE_ENABLED`、`BOT_MESSAGE_TOKEN`、`BOT_SITE_URL`、`BOT_GROUP_ID`、`BOT_NOTIFY_PENDING`、`BOT_MESSAGE_QUEUE_LIMIT`，与其它配置一样支持后台在线修改并热生效。
-* **假人坐标校验与纠正**（`services/bot_applications/`、`services/rcon/pos.py`、`config.py`）：审批生成后立即用 `/data get entity <假人> Pos` 读取真实坐标，偏差超过 1.5 格时执行一次 `BOT_TELEPORT_COMMAND`（默认 `/tp {name} {x} {y} {z}`）纠正，并把「已纠正 / 仍有偏差」写进审批结果与 `last_error`；坐标解析抽到 `services/rcon/pos.py` 由玩家坐标获取与假人校验共用。新增配置 `BOT_SPAWN_VERIFY`、`BOT_TELEPORT_COMMAND`，生成模板额外支持 `{bx}/{by}/{bz}` 整数块坐标。
+* **假人坐标校验与纠正**（`services/bot_applications/`、`services/rcon/pos.py`、`config.py`）：审批生成后立即用 `/data get entity <假人> Pos` 读取真实坐标，偏差超过 1.5 格时执行一次 `BOT_TELEPORT_COMMAND`（默认 `/tp {name} {x} {y} {z}`）纠正，并把「已纠正 / 仍有偏差」写进审批结果与模块日志；坐标解析抽到 `services/rcon/pos.py` 由玩家坐标获取与假人校验共用。新增配置 `BOT_SPAWN_VERIFY`、`BOT_TELEPORT_COMMAND`，生成模板额外支持 `{bx}/{by}/{bz}` 整数块坐标。
 * **假人文案双版**（`services/message_hub/protocol/`、`notify.py`、插件 `protocol.py`）：消息体新增可选 `markdown` 字段，官网同时下发纯文本与 Markdown 两版正文；插件按 `message_format`（`auto` / `markdown` / `text`）选择，`auto` 时仅对已知支持 Markdown 的平台（Telegram、Discord、Slack、Lark、钉钉、企业微信、KOOK 等）使用排版版，QQ 群等纯文本平台保持原样。
+* **SEO 元信息补长**（`static/templates/site/server_status.html`、`music/index.html`、`site/docs.html`、`site/map.html`、`scripts/tests/test_seo.py`）：按 Bing 站长工具的报告，把服务器状态（157 字符）、大喇叭音频（159 字符）、文档中心（151 字符）三个页面的元描述扩写到 150–160 字符，覆盖数据指标、内容类型与使用场景；网页地图标题由 38 字符扩展到 52 字符（含站点后缀），补充「在线查看地形、生物群系与玩家公共建筑位置分布与灵感」。测试新增这三个页面与地图页的长度回归，防止后续回退。
 
 ### 变更
 
